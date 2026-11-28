@@ -1,0 +1,53 @@
+name: Meso Models & Combined Panels
+
+on:
+  schedule:
+    # Runs 4x daily in UTC for main synoptic cycles:
+    # 02:15 UTC (00Z), 08:15 UTC (06Z), 14:15 UTC (12Z), 20:15 UTC (18Z)
+    - cron: '15 2 * * *'
+    - cron: '15 8 * * *'
+    - cron: '15 14 * * *'
+    - cron: '15 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-mesos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+
+      - name: Run Meso Models & Merge Script
+        working-directory: scripts
+        run: |
+          HOUR=$(date -u +%H)
+
+          micromamba run -n mbg-weather python HRRRLatestModelVersion.py
+          micromamba run -n mbg-weather python RRFSLatestModelVersion.py
+          micromamba run -n mbg-weather python RAPLatestModelVersion.py
+
+          # Run the matching synoptic MesosMerged script
+          if [[ "$HOUR" == "02" ]]; then
+            micromamba run -n mbg-weather python 00ZMesosMerged.py
+          elif [[ "$HOUR" == "08" ]]; then
+            micromamba run -n mbg-weather python 06ZMesosMerged.py
+          elif [[ "$HOUR" == "14" ]]; then
+            micromamba run -n mbg-weather python 12ZMesosMerged.py
+          else
+            micromamba run -n mbg-weather python 18ZMesosMerged.py
+          fi
+
+      - name: Commit and Push Meso Plan Views
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull --rebase
+          git add public/PlanViewFiles/
+          git diff --staged --quiet || (git commit -m "Update Meso plan-view PNGs" && git push)
