@@ -1,0 +1,39 @@
+name: Update BUFKIT Station Tables
+
+on:
+  schedule:
+    # Converted from CST (UTC-6) schedule in scheduler.pyw:
+    # 05:14, 08:15, 11:06, 17:05, 20:18, 23:07 CST -> +6 hours UTC
+    - cron: '14 11 * * *'
+    - cron: '15 14 * * *'
+    - cron: '6 17 * * *'
+    - cron: '5 23 * * *'
+    - cron: '18 2 * * *'
+    - cron: '7 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-bufkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+
+      - name: Run Multi-Site BUFKIT Processor
+        working-directory: scripts
+        run: micromamba run -n mbg-weather python "Run(multiple_sites).py"
+
+      - name: Commit and Push Output
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull --rebase
+          git add public/OutputTextFiles/
+          git diff --staged --quiet || (git commit -m "Update BUFKIT text outputs" && git push)
