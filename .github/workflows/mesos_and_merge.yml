@@ -16,6 +16,9 @@ permissions:
 jobs:
   run-mesos:
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+
     steps:
       - uses: actions/checkout@v4
 
@@ -24,16 +27,40 @@ jobs:
           environment-file: environment.yml
           environment-name: mbg-weather
 
-      - name: Run Meso Models & Merge Script
-        working-directory: scripts
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. HRRR
+      - name: Run HRRR & Push
+        run: |
+          cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
+          git pull --rebase
+          git add public/PlanViewFiles/
+          git diff --staged --quiet || (git commit -m "Update HRRR plan-view PNGs" && git push)
+
+      # 2. RRFS
+      - name: Run RRFS & Push
+        run: |
+          cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py && cd ..
+          git pull --rebase
+          git add public/PlanViewFiles/
+          git diff --staged --quiet || (git commit -m "Update RRFS plan-view PNGs" && git push)
+
+      # 3. RAP
+      - name: Run RAP & Push
+        run: |
+          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
+          git pull --rebase
+          git add public/PlanViewFiles/
+          git diff --staged --quiet || (git commit -m "Update RAP plan-view PNGs" && git push)
+
+      # 4. Combined Meso Panels
+      - name: Run MesosMerged & Push
         run: |
           HOUR=$(date -u +%H)
-
-          micromamba run -n mbg-weather python HRRRLatestModelVersion.py
-          micromamba run -n mbg-weather python RRFSLatestModelVersion.py
-          micromamba run -n mbg-weather python RAPLatestModelVersion.py
-
-          # Run the matching synoptic MesosMerged script
+          cd scripts
           if [[ "$HOUR" == "02" ]]; then
             micromamba run -n mbg-weather python 00ZMesosMerged.py
           elif [[ "$HOUR" == "08" ]]; then
@@ -43,11 +70,7 @@ jobs:
           else
             micromamba run -n mbg-weather python 18ZMesosMerged.py
           fi
-
-      - name: Commit and Push Meso Plan Views
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          cd ..
           git pull --rebase
           git add public/PlanViewFiles/
-          git diff --staged --quiet || (git commit -m "Update Meso plan-view PNGs" && git push)
+          git diff --staged --quiet || (git commit -m "Update Combined Meso PNGs" && git push)
