@@ -1,0 +1,16 @@
+name: mbg-weather
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - pandas
+  - xarray
+  - cfgrib
+  - eccodes
+  - metpy
+  - cartopy
+  - matplotlib
+  - herbie-data
+  - scipy
+  - pillow
