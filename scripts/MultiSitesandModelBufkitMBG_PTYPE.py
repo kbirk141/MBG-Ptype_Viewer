@@ -90,7 +90,7 @@ def fetch_bufkit_from_warehouse(sitea, siteb):
         prefixes = [warehouse_model]
         model_dirs = [warehouse_model]
 
-    live_base = "https://mesonet.agron.iastate.edu/data/bufkit"
+    live_base = "https://meteor.geol.iastate.edu/data/bufkit"
     archive_base = "https://mtarchive.geol.iastate.edu"
 
     now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -112,7 +112,7 @@ def fetch_bufkit_from_warehouse(sitea, siteb):
                 for s_cand in site_candidates:
                     fname = f"{pref}_{s_cand}.buf"
                     urls_to_try = [
-                        f"{live_base}/{hh}/{m_dir}/{fname}",
+                        f"{live_base}/{m_dir}/{fname}",
                         f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
                     ]
                     for url in urls_to_try:
