@@ -6,7 +6,7 @@ models = ["gfs", "rap", "rapx", "hrrr", "hrrrx", "rrfs"]
 
 sites = [
     "ord", "mdw", "rfd", "dpa", "arr", "vpz", "pnt", "cgx", "gyy", "3ck",
-    "ugn", "c09", "dkb", "rpj", "sqi", "ikk", "lot", "vys", "p#23b", "paxt"
+    "ugn", "c09", "dkb", "rpj", "sqi", "ikk", "lot", "vys", "p#b", "paxt"
 ]
 
 for siteb in models:
