@@ -36,17 +36,25 @@ jobs:
       - name: Run GFS & Push
         run: |
           cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py && cd ..
-          git pull --rebase
           git add public/PlanViewFiles/
-          git diff --staged --quiet || (git commit -m "Update GFS plan-view PNGs" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update GFS plan-view PNGs"
+          fi
+          git checkout -- .
+          git pull --rebase
+          git push
 
       # 2. HRDPS
       - name: Run HRDPS & Push
         run: |
           cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py && cd ..
-          git pull --rebase
           git add public/PlanViewFiles/
-          git diff --staged --quiet || (git commit -m "Update HRDPS plan-view PNGs" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update HRDPS plan-view PNGs"
+          fi
+          git checkout -- .
+          git pull --rebase
+          git push
 
       # 3. GEM (00Z & 12Z runs only)
       - name: Run GEM & Push
@@ -54,18 +62,26 @@ jobs:
           HOUR=$(date -u +%H)
           if [[ "$HOUR" == "03" || "$HOUR" == "15" ]]; then
             cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py && cd ..
-            git pull --rebase
             git add public/PlanViewFiles/
-            git diff --staged --quiet || (git commit -m "Update GEM plan-view PNGs" && git push)
+            if ! git diff --staged --quiet; then
+              git commit -m "Update GEM plan-view PNGs"
+            fi
+            git checkout -- .
+            git pull --rebase
+            git push
           fi
 
       # 4. ECMWF
       - name: Run ECMWF & Push
         run: |
           cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py && cd ..
-          git pull --rebase
           git add public/PlanViewFiles/
-          git diff --staged --quiet || (git commit -m "Update ECMWF plan-view PNGs" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update ECMWF plan-view PNGs"
+          fi
+          git checkout -- .
+          git pull --rebase
+          git push
 
       # 5. Combined Global Panels
       - name: Run GlobalsMerged & Push
@@ -82,6 +98,10 @@ jobs:
             micromamba run -n mbg-weather python 18ZGlobalsMerged.py
           fi
           cd ..
-          git pull --rebase
           git add public/PlanViewFiles/
-          git diff --staged --quiet || (git commit -m "Update Combined Global PNGs" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Global PNGs"
+          fi
+          git checkout -- .
+          git pull --rebase
+          git push
