@@ -2,12 +2,10 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-    # Runs 4x daily in UTC after global models populate:
-    # 03:55 UTC (00Z), 09:55 UTC (06Z), 15:55 UTC (12Z), 21:55 UTC (18Z)
-    - cron: '55 3 * * *'
-    - cron: '55 9 * * *'
-    - cron: '55 15 * * *'
-    - cron: '55 21 * * *'
+    # GFS, HRDPS, ECMWF & Combined Global Panels (03:55, 09:55, 15:55, 21:55 UTC)
+    - cron: '55 3,9,15,21 * * *'
+    # GEM & Combined Global Panels refresh (04:30, 10:30, 16:30, 22:30 UTC)
+    - cron: '30 4,10,16,22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,8 +30,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. GFS
+      # 1. GFS (03:55, 09:55, 15:55, 21:55 UTC)
       - name: Run GFS & Push
+        if: github.event.schedule == '55 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py && cd ..
           git add public/PlanViewFiles/
@@ -44,8 +43,9 @@ jobs:
           git pull --rebase
           git push
 
-      # 2. HRDPS
+      # 2. HRDPS (03:55, 09:55, 15:55, 21:55 UTC)
       - name: Run HRDPS & Push
+        if: github.event.schedule == '55 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py && cd ..
           git add public/PlanViewFiles/
@@ -56,23 +56,22 @@ jobs:
           git pull --rebase
           git push
 
-      # 3. GEM (00Z & 12Z runs only)
+      # 3. GEM (04:30, 10:30, 16:30, 22:30 UTC)
       - name: Run GEM & Push
+        if: github.event.schedule == '30 4,10,16,22 * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          HOUR=$(date -u +%H)
-          if [[ "$HOUR" == "03" || "$HOUR" == "15" ]]; then
-            cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py && cd ..
-            git add public/PlanViewFiles/
-            if ! git diff --staged --quiet; then
-              git commit -m "Update GEM plan-view PNGs"
-            fi
-            git checkout -- .
-            git pull --rebase
-            git push
+          cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py && cd ..
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update GEM plan-view PNGs"
           fi
+          git checkout -- .
+          git pull --rebase
+          git push
 
-      # 4. ECMWF
+      # 4. ECMWF (03:55, 09:55, 15:55, 21:55 UTC)
       - name: Run ECMWF & Push
+        if: github.event.schedule == '55 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py && cd ..
           git add public/PlanViewFiles/
@@ -83,16 +82,16 @@ jobs:
           git pull --rebase
           git push
 
-      # 5. Combined Global Panels
+      # 5. Combined Global Panels (runs on both schedules + manual dispatch)
       - name: Run GlobalsMerged & Push
         run: |
           HOUR=$(date -u +%H)
           cd scripts
-          if [[ "$HOUR" == "03" ]]; then
+          if [[ "$HOUR" == "03" || "$HOUR" == "04" ]]; then
             micromamba run -n mbg-weather python 00ZGlobalsMerged.py
-          elif [[ "$HOUR" == "09" ]]; then
+          elif [[ "$HOUR" == "09" || "$HOUR" == "10" ]]; then
             micromamba run -n mbg-weather python 06ZGlobalsMerged.py
-          elif [[ "$HOUR" == "15" ]]; then
+          elif [[ "$HOUR" == "15" || "$HOUR" == "16" ]]; then
             micromamba run -n mbg-weather python 12ZGlobalsMerged.py
           else
             micromamba run -n mbg-weather python 18ZGlobalsMerged.py
