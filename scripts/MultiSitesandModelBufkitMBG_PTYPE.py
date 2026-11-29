@@ -413,8 +413,8 @@ def Execute(sitea, siteb):
         H = H[:top2]
         RH = RH[:top2]
         TIME = TIME1[bottom3a:top3a]
-        if sitea == "p%23b":
-            sitea = "p23b"
+#        if sitea == "p%23b":
+ #           sitea = "p23b"
      #   if sitea == "p#b":
       #      sitea = "pb"    
         ProbIce, TotalPEnergy, TotalNEnergy, PPA, TK, DTK, H, TW, TIME = BUFKITMBGcodeforLoop.ExecuteEnergiesProbIce(PPA, H, DTK, TK, RH, periods, sitea, TIME)
