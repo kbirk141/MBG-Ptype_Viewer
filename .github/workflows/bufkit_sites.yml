@@ -18,6 +18,9 @@ permissions:
 jobs:
   run-bufkit:
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +37,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git pull --rebase
           git add public/OutputTextFiles/
-          git diff --staged --quiet || (git commit -m "Update BUFKIT text outputs" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update BUFKIT text outputs"
+            git pull --rebase
+            git push
+          fi
