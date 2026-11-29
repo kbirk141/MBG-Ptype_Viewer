@@ -57,20 +57,31 @@ def download_url(url):
         return None
     return None
 
+# Valid UTC initialization cycles for synoptic and extended models
+MODEL_CYCLES = {
+    "gfs": {0, 6, 12, 18},
+    "nam": {0, 6, 12, 18},
+    "nam3km": {0, 6, 12, 18},
+    "rrfs": {0, 6, 12, 18},
+    "hrrrx": {0, 6, 12, 18},
+    "rapx": {3, 9, 15, 21},
+}
+
 def fetch_bufkit_from_warehouse(sitea, siteb):
     """
     Fetches Bufkit files from the IEM Bufkit Warehouse (organized by UTC cycle hour):
-    - Standard models ('gfs', 'rap', 'hrrr', 'nam', etc.): steps backward from current UTC hour
-      to find the most recent available cycle.
-    - 'rapx': grabs the most recent 03, 09, 15, or 21Z cycle from the 'rap' directory.
-    - 'hrrrx': grabs the most recent 00, 06, 12, or 18Z cycle from the 'hrrr' directory.
+    - Hourly models ('rap', 'hrrr'): steps backward hour-by-hour from current UTC hour.
+    - 6-hourly synoptic models ('gfs', 'nam', 'nam3km', 'rrfs'): only checks 00, 06, 12, 18Z.
+    - 'rapx': grabs the most recent 03, 09, 15, or 21Z cycle strictly from the archive link.
+    - 'hrrrx': grabs the most recent 00, 06, 12, or 18Z cycle strictly from the archive link.
     """
     sitea_raw = sitea.lower().strip()
     siteb_clean = siteb.lower().strip()
     sitea_encoded = urllib.parse.quote(sitea_raw, safe="")
 
     # Map rapx -> rap and hrrrx -> hrrr for warehouse directory/filename lookup
-    warehouse_model = siteb_clean[:-1] if siteb_clean in ("rapx", "hrrrx") else siteb_clean
+    is_extended = siteb_clean in ("rapx", "hrrrx")
+    warehouse_model = siteb_clean[:-1] if is_extended else siteb_clean
 
     # Build candidate station filenames
     site_candidates = []
@@ -91,14 +102,15 @@ def fetch_bufkit_from_warehouse(sitea, siteb):
         model_dirs = [warehouse_model]
 
     live_base = "https://meteor.geol.iastate.edu/data/bufkit"
-    archive_base = "https://mtarchive.geol.iastate.edu"
+    archive_base = "https://mtarchive.geol.iastate.edu/"
 
     now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    valid_hours = EXTENDED_CYCLES.get(siteb_clean, None)
+    valid_hours = MODEL_CYCLES.get(siteb_clean, None)
 
     for offset in range(25):
         candidate_dt = now_utc - timedelta(hours=offset)
 
+        # Skip hours where this model does not produce a run
         if valid_hours is not None and candidate_dt.hour not in valid_hours:
             continue
 
@@ -107,33 +119,33 @@ def fetch_bufkit_from_warehouse(sitea, siteb):
         mm = f"{candidate_dt.month:02d}"
         dd = f"{candidate_dt.day:02d}"
 
-    for m_dir in model_dirs:
-                for pref in prefixes:
-                    for s_cand in site_candidates:
-                        fname = f"{pref}_{s_cand}.buf"
-                        if valid_hours is None:
-                            urls_to_try = [
-                                f"{live_base}/{m_dir}/{fname}",
-                                f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
-                            ]
-                        else:
-                            urls_to_try = [
-                                f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
-                            ]
-                        for url in urls_to_try:
-                            lines = download_url(url)
-                            if lines:
-                                run_dt = extract_run_datetime(lines)
-                                if run_dt and (now_utc - run_dt) > timedelta(hours=30):
-                                    continue
-                                if valid_hours is not None:
-                                    time_count = sum(1 for ln in lines if "TIME =" in ln)
-                                    if time_count < 30:
-                                        continue
-                                return lines
+        for m_dir in model_dirs:
+            for pref in prefixes:
+                for s_cand in site_candidates:
+                    fname = f"{pref}_{s_cand}.buf"
+                    archive_url = f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}"
+
+                    # Only use the archive link for rapx and hrrrx
+                    if is_extended:
+                        urls_to_try = [archive_url]
+                    else:
+                        urls_to_try = [
+                            f"{live_base}/{m_dir}/{fname}",
+                            archive_url,
+                        ]
+
+                    print(urls_to_try)
+                    for url in urls_to_try:
+                        lines = download_url(url)
+                        if lines:
+                            run_dt = extract_run_datetime(lines)
+                            if run_dt and (now_utc - run_dt) > timedelta(hours=30):
+                                continue
+                            if valid_hours is not None and run_dt and run_dt.hour not in valid_hours:
+                                continue
+                            return lines
 
     raise FileNotFoundError(f"Could not find Bufkit file for site '{sitea}' and model '{siteb}' in the warehouse.")
-
 
 def Execute(sitea, siteb):
     if siteb == "gfs":
@@ -157,18 +169,18 @@ def Execute(sitea, siteb):
         lastperiod = 51        
     elif siteb == "rap":
         if result > 2470:
-            lastperiod = 40
+            lastperiod = 48
         else:
             lastperiod = 20
     elif siteb == "rapx":
-        lastperiod = 40           
+        lastperiod = 48           
     elif siteb == "hrrr":
         if result > 2140:
-            lastperiod = 40
+            lastperiod = 48
         else:
             lastperiod = 18
     elif siteb == "hrrrx":
-        lastperiod = 40   
+        lastperiod = 48   
     else:
         lastperiod = 40
 
@@ -446,3 +458,6 @@ def Execute(sitea, siteb):
             Precip, WindSpeed, sitea, siteb, lastperiod, TotalPrecip, TotalFZRA_amounts,
             TotalSN_amounts, TotalPL_amounts
         )
+
+
+
