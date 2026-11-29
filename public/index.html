@@ -1,5 +1,3 @@
-<!DOCTYPE html>
-<html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -92,11 +90,6 @@ a:link, a:visited {
   <button class="tablinks" onclick="openCity(event, 'GLOBALS Plan View')">ALL GLOBALS View</button>
   <button class="tablinks" onclick="openCity(event, 'MESOS Plan View')">ALL MESOS View</button>
 </div>
-
-<div id="update-bar" style="background: #f8f9fa; border-bottom: 1px solid #ccc; padding: 6px 14px; font-size: 14px; color: #333;">
-  <span id="tab-timestamp">Checking file update time...</span>
-</div>
-
 <div id="ORD" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
 
 	<p style="display:inline-block; position:relative; margin-top: 1%; font-size:200%; transform:translate(550%, 0%)"><b>GFS</b><br><br></p>
@@ -1141,102 +1134,6 @@ a:link, a:visited {
 
 
 <script>
-const PLAN_VIEW_SAMPLE_IMAGES = {
-  "GFS Plan View": "./PlanViewFiles/GFS_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_06.png",
-  "RAP Plan View": "./PlanViewFiles/RAP_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_06.png",
-  "HRRR Plan View": "./PlanViewFiles/HRRR_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_06.png",
-  "RRFS Plan View": "./PlanViewFiles/RRFS_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_06.png",
-  "GEM Plan View": "./PlanViewFiles/GEM_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_06.png",
-  "HRDPS Plan View": "./PlanViewFiles/HRDPS_WinterPrecipAmounts/HRDPS_PtypeAmounts_FCSTHour_06.png",
-  "ECMWF Plan View": "./PlanViewFiles/ECMWF_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_06.png",
-  "GLOBALS Plan View": "./PlanViewFiles/00Z_Global_Combined/00Z_Global_Energy_FCSTHour_06.png",
-  "MESOS Plan View": "./PlanViewFiles/00Z_Meso_Combined/00Z_Meso_Energy_FCSTHour_06.png"
-};
-
-async function fetchLastModified(url) {
-  try {
-    const cleanUrl = url.replace(/\\/g, "/").split("?")[0];
-    const res = await fetch(`${cleanUrl}?t=${Date.now()}`, { method: "HEAD", cache: "no-store" });
-    const lastMod = res.headers.get("Last-Modified");
-    return lastMod ? new Date(lastMod) : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function formatTimestamp(dt) {
-  const localStr = dt.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short"
-  });
-  const utcStr = dt.toLocaleString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "UTC"
-  }) + " UTC";
-  return `${localStr} (${utcStr})`;
-}
-
-async function updateTabTimestamp(tabId) {
-  const badge = document.getElementById("tab-timestamp");
-  const tabEl = document.getElementById(tabId);
-  if (!badge || !tabEl) return;
-
-  badge.textContent = `Checking update time for ${tabId}...`;
-
-  const iframes = Array.from(tabEl.getElementsByTagName("iframe"));
-  if (tabId.includes("Plan View") && iframes.length > 0) {
-    const viewerFrame = iframes[0];
-    const baseSrc = viewerFrame.src.split("?")[0];
-    if (!viewerFrame.src.includes("?t=")) {
-      viewerFrame.src = `${baseSrc}?t=${Date.now()}`;
-    }
-
-    try {
-      const innerImg = viewerFrame.contentDocument && viewerFrame.contentDocument.querySelector("img");
-      if (innerImg && innerImg.src) {
-        const dt = await fetchLastModified(innerImg.src);
-        if (dt) {
-          badge.textContent = `${tabId} Last Updated: ${formatTimestamp(dt)}`;
-          return;
-        }
-      }
-    } catch (e) {
-      // Fall back to sample image map if iframe isn't loaded yet
-    }
-
-    if (PLAN_VIEW_SAMPLE_IMAGES[tabId]) {
-      const dt = await fetchLastModified(PLAN_VIEW_SAMPLE_IMAGES[tabId]);
-      if (dt) {
-        badge.textContent = `${tabId} Last Updated: ${formatTimestamp(dt)}`;
-        return;
-      }
-    }
-  }
-
-  let newestDate = null;
-  for (const frame of iframes) {
-    const rawSrc = frame.getAttribute("src");
-    if (!rawSrc) continue;
-    const cleanSrc = rawSrc.replace(/\\/g, "/").split("?")[0];
-    frame.src = `${cleanSrc}?t=${Date.now()}`;
-    const dt = await fetchLastModified(cleanSrc);
-    if (dt && (!newestDate || dt > newestDate)) {
-      newestDate = dt;
-    }
-  }
-
-  if (newestDate) {
-    badge.textContent = `${tabId} Data Last Updated: ${formatTimestamp(newestDate)}`;
-  } else {
-    badge.textContent = `${tabId}: Update timestamp unavailable`;
-  }
-}
-
 function openCity(evt, cityName) {
   var i, tabcontent, tablinks;
   tabcontent = document.getElementsByClassName("tabcontent");
@@ -1249,12 +1146,9 @@ function openCity(evt, cityName) {
   }
   document.getElementById(cityName).style.display = "block";
   evt.currentTarget.className += " active";
-
-  updateTabTimestamp(cityName);
 }
 
 document.getElementById("defaultOpen").click();
 </script>
 
 </body>
-</html>
