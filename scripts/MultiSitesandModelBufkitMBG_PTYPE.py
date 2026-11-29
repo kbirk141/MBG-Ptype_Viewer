@@ -360,7 +360,12 @@ def Execute(sitea, siteb):
 
     for K in range(len(DTK1)):
         RH1.append(float(100 * (exp((17.625 * (DTK1[K] - 273.15)) / (243.04 + (DTK1[K] - 273.15))) / exp((17.625 * (TK1[K] - 273.15)) / (243.04 + (TK1[K] - 273.15))))))
-
+    
+    if siteb in ("rapx", "hrrrx"):
+        lastperiod = min(48, len(TIME1) - 1)
+    else:
+        lastperiod = min(lastperiod, len(TIME1) - 1)
+        
     while periods <= lastperiod:
         for K in range(len(DTK1)):
             if siteb == "gfs":
