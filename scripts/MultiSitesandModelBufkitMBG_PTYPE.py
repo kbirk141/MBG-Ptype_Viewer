@@ -107,21 +107,30 @@ def fetch_bufkit_from_warehouse(sitea, siteb):
         mm = f"{candidate_dt.month:02d}"
         dd = f"{candidate_dt.day:02d}"
 
-        for m_dir in model_dirs:
-            for pref in prefixes:
-                for s_cand in site_candidates:
-                    fname = f"{pref}_{s_cand}.buf"
-                    urls_to_try = [
-                        f"{live_base}/{m_dir}/{fname}",
-                        f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
-                    ]
-                    for url in urls_to_try:
-                        lines = download_url(url)
-                        if lines:
-                            run_dt = extract_run_datetime(lines)
-                            if run_dt and (now_utc - run_dt) > timedelta(hours=30):
-                                continue
-                            return lines
+    for m_dir in model_dirs:
+                for pref in prefixes:
+                    for s_cand in site_candidates:
+                        fname = f"{pref}_{s_cand}.buf"
+                        if valid_hours is None:
+                            urls_to_try = [
+                                f"{live_base}/{m_dir}/{fname}",
+                                f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
+                            ]
+                        else:
+                            urls_to_try = [
+                                f"{archive_base}/{yyyy}/{mm}/{dd}/bufkit/{hh}/{m_dir}/{fname}",
+                            ]
+                        for url in urls_to_try:
+                            lines = download_url(url)
+                            if lines:
+                                run_dt = extract_run_datetime(lines)
+                                if run_dt and (now_utc - run_dt) > timedelta(hours=30):
+                                    continue
+                                if valid_hours is not None:
+                                    time_count = sum(1 for ln in lines if "TIME =" in ln)
+                                    if time_count < 30:
+                                        continue
+                                return lines
 
     raise FileNotFoundError(f"Could not find Bufkit file for site '{sitea}' and model '{siteb}' in the warehouse.")
 
