@@ -263,13 +263,25 @@ def Execute(sitea, siteb):
     TotalSN_amounts = 0
     TotalPL_amounts = 0
 
+#    for i, line in enumerate(input): 
+#        if i < result: 
+#            if 'TIME' in line:
+#                parts = [str(x) for x in line.split() if x]
+#                if len(parts) == 9:
+#                    ID1.append(parts[2])
+#                    TIME1.append(parts[8])
+
+
     for i, line in enumerate(input): 
-        if i < result: 
-            if 'TIME' in line:
-                parts = [str(x) for x in line.split() if x]
-                if len(parts) == 9:
-                    ID1.append(parts[2])
-                    TIME1.append(parts[8])
+            if i < result: 
+                if 'TIME =' in line:
+                    m_time = re.search(r"TIME\s*=\s*(\d{6}/\d{4})", line)
+                    m_stid = re.search(r"STID\s*=\s*(\S+)", line)
+                    if m_time:
+                        ID1.append(m_stid.group(1) if m_stid else sitea.upper())
+                        TIME1.append(m_time.group(1))
+
+            
             if ('/' not in line) and ('TD2M' not in line) and ('VSTM' not in line) and ('WXTR' not in line) and ('VWND' not in line) and ('C01M' not in line) and ('STN' not in line) and ('SNPARM' not in line) and ('STNPRM' not in line) and ('STID' not in line) and ('SLAT' not in line) and ('STIM' not in line) and ('SHOW' not in line) and ('LCLP' not in line) and ('LCLT' not in line) and ('BRCH' not in line) and ('PRES' not in line) and ('HGHT' not in line):
                 parts = [float(x) for x in line.split() if x]
                 if len(parts) == 8:
@@ -379,26 +391,46 @@ def Execute(sitea, siteb):
         lastperiod = min(48, len(TIME1) - 1)
     else:
         lastperiod = min(lastperiod, len(TIME1) - 1)
+
+    if not TIME1:
+            raise ValueError(f"No valid TIME blocks parsed from Bufkit file for {sitea} ({siteb}).")
+    
+        levels_per_period = len(DTK1) // len(TIME1)
+        if siteb in ("rapx", "hrrrx"):
+            lastperiod = min(48, len(TIME1) - 1)
+        else:
+            lastperiod = min(lastperiod, len(TIME1) - 1)
         
+  #  while periods <= lastperiod:
+  #      for K in range(len(DTK1)):
+  #          if siteb == "gfs":
+  #              multiplier = 62
+  #          elif siteb == "rrfs":
+  #              multiplier = 65               
+  #          elif siteb == "nam" or siteb == "nam3km" or siteb == "hrwnmm":
+  #              multiplier = 60
+  #          else:
+  #              multiplier = 50
+  #          
+  #          if K == periods * multiplier:
+  #              top = (periods * multiplier) + multiplier
+  #              bottom = (periods * multiplier)
+  #          PPA = PPA1[bottom:top]
+  #          TK = TK1[bottom:top]
+  #          DTK = DTK1[bottom:top]
+  #          H = H1[bottom:top]
+  #          RH = RH1[bottom:top]
+
     while periods <= lastperiod:
-        for K in range(len(DTK1)):
-            if siteb == "gfs":
-                multiplier = 62
-            elif siteb == "rrfs":
-                multiplier = 65               
-            elif siteb == "nam" or siteb == "nam3km" or siteb == "hrwnmm":
-                multiplier = 60
-            else:
-                multiplier = 50
-            
-            if K == periods * multiplier:
-                top = (periods * multiplier) + multiplier
-                bottom = (periods * multiplier)
-            PPA = PPA1[bottom:top]
-            TK = TK1[bottom:top]
-            DTK = DTK1[bottom:top]
-            H = H1[bottom:top]
-            RH = RH1[bottom:top]
+        multiplier = levels_per_period
+        bottom = periods * multiplier
+        top = bottom + multiplier
+        PPA = PPA1[bottom:top]
+        TK = TK1[bottom:top]
+        DTK = DTK1[bottom:top]
+        H = H1[bottom:top]
+        RH = RH1[bottom:top]
+                
         for S in range(len(RH)):
             if RH[S] <= 100:
                 top2 = S - 2
