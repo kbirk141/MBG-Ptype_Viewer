@@ -529,17 +529,20 @@ def ExecutePtypes(ProbIceAve, TotalPEnergy2, TotalNEnergy2, PPA2, H2,DTK2,TK2,TW
 ###END
 # Write file
 # Perform a simple calculation
-
+  if sitenamea == "p#b":
+    sitename = "pb"
+  else:
+    sitename =sitenamea
 # Store the calculated data as a string
 #data_to_write = f"The difference between 1 and 2 is {TotalPEnergy}\n"
   from pathlib import Path
   out_dir = Path(__file__).resolve().parent.parent / "public" / "OutputTextFiles"
   out_dir.mkdir(parents=True, exist_ok=True)
-  filename = str(out_dir / f"{siteb}{sitenamea}.txt")
+  filename = str(out_dir / f"{siteb}{sitename}.txt")
 
 # Store the calculated data in a list of strings
   header_linesTop = [
-    f"{sitenamea}\n"
+    f"{sitename}\n"
    # f"{TIME}\n",
     ]
 
