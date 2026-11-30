@@ -2,9 +2,11 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-    # GFS, HRDPS, ECMWF & Combined Global Panels (03:55, 09:55, 15:55, 21:55 UTC)
+    # ECMWF runs (01:35, 07:35, 13:35, 19:35 UTC)
+    - cron: '35 1,7,13,19 * * *'
+    # GFS, HRDPS & Combined Global Panels (03:55, 09:55, 15:55, 21:55 UTC)
     - cron: '55 3,9,15,21 * * *'
-    # GEM & Combined Global Panels refresh (04:30, 10:30, 16:30, 22:30 UTC)
+    # GEM & Combined Global Panels refresh (04:30, 16:30 UTC)
     - cron: '30 4,16 * * *'
   workflow_dispatch:
 
@@ -40,8 +42,12 @@ jobs:
             git commit -m "Update GFS plan-view PNGs"
           fi
           git checkout -- .
-          git pull --rebase
-          git push
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            sleep 3
+          done
+          exit 1
 
       # 2. HRDPS (03:55, 09:55, 15:55, 21:55 UTC)
       - name: Run HRDPS & Push
@@ -53,8 +59,12 @@ jobs:
             git commit -m "Update HRDPS plan-view PNGs"
           fi
           git checkout -- .
-          git pull --rebase
-          git push
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            sleep 3
+          done
+          exit 1
 
       # 3. GEM (04:30, 16:30 UTC)
       - name: Run GEM & Push
@@ -66,8 +76,12 @@ jobs:
             git commit -m "Update GEM plan-view PNGs"
           fi
           git checkout -- .
-          git pull --rebase
-          git push
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            sleep 3
+          done
+          exit 1
 
       # 4. ECMWF (01:35, 07:35, 13:35, 19:35 UTC)
       - name: Run ECMWF & Push
@@ -79,19 +93,23 @@ jobs:
             git commit -m "Update ECMWF plan-view PNGs"
           fi
           git checkout -- .
-          git pull --rebase
-          git push
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            sleep 3
+          done
+          exit 1
 
-      # 5. Combined Global Panels (runs on both schedules + manual dispatch)
+      # 5. Combined Global Panels (runs on all schedules + manual dispatch)
       - name: Run GlobalsMerged & Push
         run: |
           HOUR=$(date -u +%H)
           cd scripts
-          if [[ "$HOUR" == "03" || "$HOUR" == "08" ]]; then
+          if [[ "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "07" ]]; then
             micromamba run -n mbg-weather python 00ZGlobalsMerged.py
-          elif [[ "$HOUR" == "09" || "$HOUR" == "15" ]]; then
+          elif [[ "$HOUR" == "09" || "$HOUR" == "13" ]]; then
             micromamba run -n mbg-weather python 06ZGlobalsMerged.py
-          elif [[ "$HOUR" == "15" || "$HOUR" == "21" ]]; then
+          elif [[ "$HOUR" == "15" || "$HOUR" == "16" || "$HOUR" == "19" ]]; then
             micromamba run -n mbg-weather python 12ZGlobalsMerged.py
           else
             micromamba run -n mbg-weather python 18ZGlobalsMerged.py
