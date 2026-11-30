@@ -2,8 +2,8 @@ name: Meso Models & Combined Panels
 
 on:
   schedule:
-    # HRRR runs (01:20, 07:20, 13:20, 19:20 UTC)
-    - cron: '20 1,7,13,19 * * *'
+    # HRRR runs (01:00, 07:00, 13:00, 19:00 UTC)
+    - cron: '00 1,7,13,19 * * *'
     # RRFS runs (02:15, 08:15, 14:15, 20:15 UTC)
     - cron: '15 2,8,14,20 * * *'
     # RAP runs (04:00, 10:00, 16:00, 22:00 UTC)
@@ -34,9 +34,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. HRRR (01:20, 07:20, 13:20, 19:20 UTC)
+      # 1. HRRR (01:00, 07:00, 13:00, 19:00 UTC)
       - name: Run HRRR & Push
-        if: github.event.schedule == '20 1,7,13,19 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '00 1,7,13,19 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
