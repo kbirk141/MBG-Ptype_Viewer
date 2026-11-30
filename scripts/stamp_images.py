@@ -23,9 +23,9 @@ def stamp_png(png_path, label_text):
         draw = ImageDraw.Draw(rgb)
         w, h = rgb.size
 
-        # Fit cleanly inside the top blank header strip (top 3.8% of image height)
+        # Scale font to image width (~42-50px on standard 3000px plots)
         header_h = int(h * 0.038)
-        font_size = max(22, int(header_h * 0.72))
+        font_size = max(40, int(w * 0.014))
         try:
             font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", font_size)
         except Exception:
@@ -35,10 +35,10 @@ def stamp_png(png_path, label_text):
         text_w = bbox[2] - bbox[0]
         text_h = bbox[3] - bbox[1]
 
-        x = max(0, w - text_w - 16)
+        x = max(0, w - text_w - 20)
         y = max(2, (header_h - text_h) // 2)
 
-        draw.text((x, y), label_text, fill=(10, 10, 10), font=font)
+        draw.text((x, y), label_text, fill=(0, 0, 0), font=font)
         rgb.save(png_path, format="PNG")
 
 def main():
@@ -57,22 +57,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-2. Larger Text in *GlobalsMerged.py & *MesosMerged.py (Combined Panels)
-In your combined panel scripts (12ZGlobalsMerged.py, 00ZGlobalsMerged.py, 00ZMesosMerged.py, etc.), increase the font size from 22 to 34 (or dynamically scale it to int(total_header_h * 0.68) so it fills the top header strip height):
-
-Python
-    # Stamp creation time in the blank right-hand header area of the top row
-    canvas_draw = ImageDraw.Draw(final_img)
-    stamp_font_size = max(32, int(total_header_h * 0.68))
-    try:
-        stamp_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", stamp_font_size)
-    except Exception:
-        stamp_font = ImageFont.load_default()
-
-    bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
-    text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
-
-    stamp_x = canvas_w - text_w - 20
-    stamp_y = max(4, (total_header_h - text_h) // 2)
-    canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(10, 10, 10), font=stamp_font)
