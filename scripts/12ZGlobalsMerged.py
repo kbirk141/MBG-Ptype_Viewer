@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
 from datetime import datetime, timezone
-from PIL import Image, ImageDraw
+from zoneinfo import ZoneInfo
+from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -9,26 +10,28 @@ INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "12Z_Global_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+now_utc = datetime.now(timezone.utc)
+now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
+
 # 2. Check current Zulu (UTC) time and set dynamic ECMWF offset
 current_utc_hour = datetime.now(timezone.utc).hour
-#ecmwf_offset = 0 if current_utc_hour >= 19 else -6
 
 # Define Global models, filename templates, and forecast hour offsets
-if current_utc_hour >= 19: 
+if current_utc_hour >= 19:
     MODELS = [
         {"name": "GFS",   "pattern": "GFS_12Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "ECMWF", "pattern": "ECMWF_12Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     ]
-
 else:
     MODELS = [
         {"name": "GFS",   "pattern": "GFS_12Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "ECMWF", "pattern": "ECMWF_06Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
-    ]    
+    ]
 
-# Base timesteps: 0, 3, 6, 9, 12, 15, 18, 21, 24
+# Base timesteps: 0, 3, 6, ..., 84
 TIMESTEPS = range(0, 85, 3)
 
 # Source image proportions
@@ -93,6 +96,7 @@ def crop_standard_panel(img, x_left, x_right, map_top, title_pad, target_panel_h
 
 for hr in TIMESTEPS:
     model_blocks = []
+    total_header_h = 72  # Fallback height if the first model is missing
 
     for model in MODELS:
         target_hr = hr + model.get("offset", 0)
@@ -177,11 +181,13 @@ for hr in TIMESTEPS:
                 Image.Resampling.LANCZOS
             )
 
-            total_header_h = header_resized.height + 4  # Small 4px bottom buffer
+            # Ensure at least 72px height so the larger 54px+ timestamp fits without clipping
+            total_header_h = max(header_resized.height + 4, 72)
 
             # Assemble this model's 6-column block
             block = Image.new("RGB", (panels_w, total_header_h + target_panel_h), (255, 255, 255))
-            block.paste(header_resized, (6, 2))
+            header_y = max(2, (total_header_h - header_resized.height) // 2)
+            block.paste(header_resized, (6, header_y))
 
             curr_x = 0
             for p in ordered_panels:
@@ -231,11 +237,22 @@ for hr in TIMESTEPS:
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
+    # Stamp creation time in the blank right-hand header area of the top row
+    canvas_draw = ImageDraw.Draw(final_img)
+    stamp_font_size = max(54, int(canvas_w * 0.012))
+    try:
+        stamp_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", stamp_font_size)
+    except Exception:
+        stamp_font = ImageFont.load_default()
+
+    bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+
+    stamp_x = canvas_w - text_w - 24
+    stamp_y = max(4, (total_header_h - text_h) // 2)
+    canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
+
     out_path = os.path.join(OUTPUT_DIR, f"12Z_Global_Energy_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
-
-
-  #  out_path = os.path.join(OUTPUT_DIR, f"12Z_Multimodel_Energy_FCSTHour_{hr:03d}.png")
-   # final_img.save(out_path)
-    #print(f"Saved: {out_path}")
