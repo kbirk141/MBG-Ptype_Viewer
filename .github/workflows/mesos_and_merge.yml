@@ -94,11 +94,11 @@ jobs:
         run: |
           HOUR=$(date -u +%H)
           cd scripts
-          if [[ "$HOUR" == "04" ]]; then
+          if [[ "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
             micromamba run -n mbg-weather python 00ZMesosMerged.py
-          elif [[ "$HOUR" == "10" ]]; then
+          elif [[ "$HOUR" == "09" || "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" ]]; then
             micromamba run -n mbg-weather python 06ZMesosMerged.py
-          elif [[ "$HOUR" == "16" ]]; then
+          elif [[ "$HOUR" == "15" || "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" ]]; then
             micromamba run -n mbg-weather python 12ZMesosMerged.py
           else
             micromamba run -n mbg-weather python 18ZMesosMerged.py
