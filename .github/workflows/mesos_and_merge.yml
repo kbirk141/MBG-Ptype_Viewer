@@ -6,8 +6,8 @@ on:
     - cron: '20 1,7,13,19 * * *'
     # RRFS runs (02:15, 08:15, 14:15, 20:15 UTC)
     - cron: '15 2,8,14,20 * * *'
-    # RAP runs (04:00, 10:00, 16:00, 22:00 UTC)
-    - cron: '00 4,10,16,22 * * *'
+    # RAP runs (04:10, 10:10, 16:10, 22:10 UTC)
+    - cron: '10 4,10,16,22 * * *'
     # Combined Meso Panels (04:40, 10:40, 16:40, 22:40 UTC)
     - cron: '40 4,10,16,22 * * *'
   workflow_dispatch:
@@ -39,6 +39,7 @@ jobs:
         if: github.event.schedule == '20 1,7,13,19 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update HRRR plan-view PNGs"
@@ -56,6 +57,7 @@ jobs:
         if: github.event.schedule == '15 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update RRFS plan-view PNGs"
@@ -68,11 +70,12 @@ jobs:
           done
           exit 1
 
-      # 3. RAP (04:00, 10:00, 16:00, 22:00 UTC)
+      # 3. RAP (04:10, 10:10, 16:10, 22:10 UTC)
       - name: Run RAP & Push
-        if: github.event.schedule == '00 4,10,16,22 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '10 4,10,16,22 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update RAP plan-view PNGs"
@@ -101,6 +104,7 @@ jobs:
             micromamba run -n mbg-weather python 18ZMesosMerged.py
           fi
           cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update Combined Meso PNGs"
