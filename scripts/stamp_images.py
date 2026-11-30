@@ -10,7 +10,6 @@ def get_modified_pngs():
     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
     png_paths = []
     for line in result.stdout.splitlines():
-        # git status --porcelain format: "XY path/to/file.png"
         path_str = line[3:].strip().strip('"')
         if path_str.lower().endswith(".png"):
             p = Path(path_str)
@@ -33,12 +32,13 @@ def stamp_png(png_path, label_text):
         margin = 8
         w, h = rgba.size
 
+        # Positioned in the top-right corner
         box_x0 = max(0, w - text_w - (pad_x * 2) - margin)
-        box_y0 = max(0, h - text_h - (pad_y * 2) - margin)
+        box_y0 = margin
         box_x1 = w - margin
-        box_y1 = h - margin
+        box_y1 = margin + text_h + (pad_y * 2)
 
-        # Semi-transparent white badge in bottom-right corner
+        # Semi-transparent white badge in top-right corner
         draw.rectangle([box_x0, box_y0, box_x1, box_y1], fill=(255, 255, 255, 215), outline=(180, 180, 180, 255))
         draw.text((box_x0 + pad_x, box_y0 + pad_y), label_text, fill=(15, 15, 15, 255), font=font)
 
