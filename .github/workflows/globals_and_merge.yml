@@ -5,7 +5,7 @@ on:
     # GFS, HRDPS, ECMWF & Combined Global Panels (03:55, 09:55, 15:55, 21:55 UTC)
     - cron: '55 3,9,15,21 * * *'
     # GEM & Combined Global Panels refresh (04:30, 10:30, 16:30, 22:30 UTC)
-    - cron: '30 4,10,16,22 * * *'
+    - cron: '30 4,16 * * *'
   workflow_dispatch:
 
 permissions:
