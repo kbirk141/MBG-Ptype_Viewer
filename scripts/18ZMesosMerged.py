@@ -25,7 +25,7 @@ MODELS = [
 ]
 
 # Base timesteps: Hourly from 0 to 24 (0, 1, 2, ..., 24)
-TIMESTEPS = range(0, 27, 1)
+TIMESTEPS = range(0, 47, 1)
 
 # Source image proportions
 HEADER_RATIO = 0.038
