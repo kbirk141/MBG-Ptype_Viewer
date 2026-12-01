@@ -230,7 +230,7 @@ for hr in TIMESTEPS:
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
-canvas_draw = ImageDraw.Draw(final_img)
+    canvas_draw = ImageDraw.Draw(final_img)
     stamp_font_size = max(54, int(canvas_w * 0.012))
     try:
         stamp_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", stamp_font_size)
