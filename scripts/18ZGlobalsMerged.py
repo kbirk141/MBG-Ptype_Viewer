@@ -15,9 +15,10 @@ now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
 CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
 
 # 2. Define Global models, filename templates, and forecast hour offsets
+# Note: GEM Global (GDPS) only runs at 00Z and 12Z, so use 12Z with a +6h offset
 MODELS = [
     {"name": "GFS",   "pattern": "GFS_18Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "GEM",   "pattern": "GEM_18Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
     {"name": "ECMWF", "pattern": "ECMWF_18Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
 ]
 
@@ -86,6 +87,7 @@ def crop_standard_panel(img, x_left, x_right, map_top, title_pad, target_panel_h
 
 for hr in TIMESTEPS:
     model_blocks = []
+    total_header_h = 72
 
     for model in MODELS:
         target_hr = hr + model.get("offset", 0)
