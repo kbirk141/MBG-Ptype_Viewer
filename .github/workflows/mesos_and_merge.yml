@@ -15,6 +15,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   run-mesos:
     runs-on: ubuntu-latest
@@ -39,15 +43,16 @@ jobs:
         if: github.event.schedule == '40 0,6,12,18 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update HRRR plan-view PNGs"
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
             echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
             sleep 3
           done
           exit 1
@@ -64,8 +69,10 @@ jobs:
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
             echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
             sleep 3
           done
           exit 1
@@ -75,15 +82,16 @@ jobs:
         if: github.event.schedule == '40 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update RAP plan-view PNGs"
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
             echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
             sleep 3
           done
           exit 1
@@ -104,15 +112,16 @@ jobs:
             micromamba run -n mbg-weather python 18ZMesosMerged.py
           fi
           cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update Combined Meso PNGs"
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
             echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
             sleep 3
           done
           exit 1
