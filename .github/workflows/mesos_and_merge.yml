@@ -3,7 +3,7 @@ name: Meso Models & Combined Panels
 on:
   schedule:
     # HRRR runs (00:40, 06:40, 12:40, 18:40 UTC)
-    - cron: '00 1,7,13,19 * * *'
+    - cron: '40 0,6,12,18 * * *'
     # RRFS runs (02:15, 08:15, 14:15, 20:15 UTC)
     - cron: '15 2,8,14,20 * * *'
     # RAP runs (03:40, 09:40, 15:40, 21:40 UTC)
