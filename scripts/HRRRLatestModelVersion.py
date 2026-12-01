@@ -1515,7 +1515,7 @@ if __name__ == "__main__":
                         priority=["aws"],
                     )
                     if H_check.grib is not None:
-                        model_run_date = pd.to_datetime(cand_dt)
+                        model_run_date = pd.to_datetime(cand_dt.replace(tzinfo=None))
                         date_for_filename = model_run_date.strftime('%Y%m%d_%H')
                         break
                 except Exception:
