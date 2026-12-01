@@ -10,6 +10,7 @@ import shutil
 import glob
 import tempfile
 from datetime import timedelta, datetime, timezone
+from zoneinfo import ZoneInfo
 import urllib
 from pathlib import Path
 import gc
@@ -50,7 +51,7 @@ _SLICE_CACHE = {}
 _ECMWF_CACHE = {"z": None}
 _GEM_CACHE = {"orog": None}
 _HRDPS_CACHE = {"orog": None, "y_slice": None, "x_slice": None, "lat_sub": None, "lon_sub": None}
-_MSC_DIR_CACHE = {}  # <-- Add this line
+_MSC_DIR_CACHE = {}
 
 import threading
 _CACHE_LOCK = threading.Lock()
@@ -211,7 +212,6 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
     model_upper = Model.upper()
     print(f"-> Initiating In-Memory Matrix Post-Processing for: {Model} F{FCST_period:03d}")
 
-    import time
     t0 = time.perf_counter()
 
     try:
@@ -460,7 +460,6 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
     SN_amounts = MBG_Ptypes.executeSNAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, tw_SFC)
     RA_amounts = MBG_Ptypes.executeRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, tw_SFC)
 
-    
     if hasattr(SN_AmountTotal, "values"):
         SN_AmountTotal = SN_AmountTotal.values
     if hasattr(FZRA_AmountTotal, "values"):
@@ -520,7 +519,6 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
     RAPLFZRAMixType = MBG_Ptypes.executeDominantRAPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
     RASNPLFZRAMixType = MBG_Ptypes.executeDominantRASNPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
 
-    # ... (download + physics) ...
     t1 = time.perf_counter()
 
     tw_SFCc = tw_SFC.values - 273.15
@@ -616,7 +614,6 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
     ax = test.add_subplot(2, 5, 7, projection=PROJ_PC)
     RenderGenericContourSubplot(ax, x_projected, y_projected, extents, totalNegativeEnergyPlot, np.linspace(0.001, 300, 13), plt.cm.cool, 'Refreeze Energy (ME Aloft Contoured)', list((25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300)), var2=totalEnergyAloft.values[::stride, ::stride], levels2=[0,5,10,20,50,100,250,500], draw_counties=True)
 
-
     ax = test.add_subplot(2, 5, 8, projection=PROJ_PC)
     RenderGenericContourSubplot(
         ax, x_projected, y_projected, extents, PL_amounts.values[::stride, ::stride],
@@ -643,24 +640,25 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
         var2=FZRA_AmountTotal.values[::stride, ::stride], levels2=np.linspace(0.05, 1.0, 11),
         fmt='%.2f', draw_counties=True
     )
-#    AddMapData_Optimized(ax, extents, draw_counties=True)
 
-#    plt.figtext(0.58, 0.92, f"{Model} Model {date_for_filename} Run", ha="right", fontsize=40, bbox={"facecolor": "white", "alpha": 0.5, "pad": 5})
-#    plt.figtext(0.20, 0.92, f"FCST Hour {FCST_period}", ha="right", fontsize=35)
     run_dt = datetime.strptime(date_for_filename, '%Y%m%d_%H')
     valid_dt = run_dt + timedelta(hours=FCST_period)
     valid_str = valid_dt.strftime('%a %Y-%m-%d %H:00 UTC')
     run_hour_str = run_dt.strftime('%H')
 
+    now_utc = datetime.now(timezone.utc)
+    now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+    updated_str = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
+
     plt.figtext(0.58, 0.92, f"{Model} Model {date_for_filename} Run", ha="right", fontsize=40, bbox={"facecolor": "white", "alpha": 0.5, "pad": 5})
     plt.figtext(0.12, 0.92, f"FCST Hour {FCST_period} | Valid: {valid_str}", ha="left", fontsize=35)
+    plt.figtext(0.90, 0.92, updated_str, ha="right", fontsize=32, fontweight="bold")
 
     REPO_ROOT = Path(__file__).resolve().parent.parent
     base_dir = REPO_ROOT / "public" / "PlanViewFiles"
     folder_name = f"{Modela}_{run_hour_str}Z_WinterPrecipAmounts"
     output_dir = base_dir / folder_name
     output_dir.mkdir(parents=True, exist_ok=True)
- #   filename_png = f"{Model}_{date_for_filename}_{FCST_period}.png"
     filename_png = f"{Model}_PtypeAmounts_FCSTHour_{FCST_period}.png" 
     filepath_str = str(output_dir / filename_png)
 
@@ -676,7 +674,6 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
         else:
             raise e
         
-    # ... (plt.figure + 10 subplots + plt.savefig) ...
     t2 = time.perf_counter()
     print(f"Download+Physics: {t1 - t0:.2f}s | Plotting+Save: {t2 - t1:.2f}s")
     plt.close(test)
@@ -693,18 +690,11 @@ def process_standard_model(fcst_period, model_run_date, date_for_filename, model
         surface_vars.append(":MSLMA:mean sea level")
         if fcst_period > 0:
             surface_vars.append(":APCP:surface:0-")
-##    elif model_upper == "GFS":
-##        surface_vars.append(":MSLET:mean sea level")
-##        if fcst_period > 0:
-##            # Match the exact 3-hr / 6-hr GFS bucket (e.g. "0-3 hour acc" or "3-6 hour acc")
-##            bucket_start = 0 if (fcst_period % 6 == 3) else (fcst_period - 3)
-##            surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
     elif model_upper == "GFS":
         surface_vars.append(":MSLET:mean sea level")
         if fcst_period > 0:
             bucket_start = ((fcst_period - 1) // 6) * 6
             surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
-            
     else:
         surface_vars.append(":MSLET:mean sea level")
         if fcst_period > 0:
@@ -769,7 +759,6 @@ def _decode_standard_herbie(download_payload, model_upper):
                 ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
 
             for var_name, da in ds_sub.data_vars.items():
-                # Strip all scalar metadata coords (step, valid_time, surface, heightAboveGround, etc.)
                 drop_c = [c for c in da.coords if c not in da.dims]
                 merged_vars[var_name] = da.drop_vars(drop_c)
 
@@ -972,7 +961,6 @@ def _decode_rrfs_herbie(download_payload):
         _cleanup_herbie_files([H_prs, H_sfc])
 
 
-    
 def process_ecmwf_model(fcst_period, model_run_date, date_for_filename, resolution="0p25"):
     """Thread-safe, multi-mirror retry downloader for ECMWF IFS Open Data (0.25 deg)."""
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
@@ -1099,7 +1087,6 @@ def _decode_ecmwf_herbie(download_payload):
         _cleanup_herbie_files([H, H_z])
 
 
-
 def _get_msc_dir_html(step_dir_url):
     """Fetches and caches MSC Datamart directory HTML listings across hours."""
     with _CACHE_LOCK:
@@ -1110,6 +1097,7 @@ def _get_msc_dir_html(step_dir_url):
     with _CACHE_LOCK:
         _MSC_DIR_CACHE[step_dir_url] = html
     return html
+
 
 def process_gem_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for GEM Global (GDPS) from MSC Datamart."""
@@ -1178,7 +1166,6 @@ def process_gem_model(fcst_period, model_run_date, date_for_filename):
             except Exception as dl_err:
                 print(f"Warning: GEM parallel download failed: {dl_err}")
 
-    # Return raw paths so cfgrib/ecCodes runs strictly on the main thread
     return ("GEM", fcst_period, downloaded_items)
 
 
@@ -1257,7 +1244,6 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for HRDPS Continental 2.5km from MSC Datamart."""
     levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
 
-    # HRDPS uses WMO abbreviations (TMP, RH, PRMSL, PRES, UGRD, VGRD, HGT, APCP) and ISBL_XXXX
     requests_list = [
         ("TMP", "AGL-2m", fcst_period), ("RH", "AGL-2m", fcst_period),
         ("PRMSL", "MSL", fcst_period), ("PRES", "Sfc", fcst_period),
@@ -1289,7 +1275,6 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
 
     download_tasks = []
     for var_name, lvl_name, step_hr in requests_list:
-        # Match MSC_HRDPS_ (excluding MSC_HRDPS-WEonG_)
         pattern = rf'href="(?:\./)?([^"]*MSC_HRDPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
         match = re.search(pattern, dir_html_cache[step_hr])
         if match:
@@ -1466,12 +1451,87 @@ if __name__ == "__main__":
 
     h_model, h_product, h_domain = model_map[model_upper]
 
+    NUM_of_FCST_PERIODS = 28
+    NUM_of_FCST_HOURS = (
+        NUM_of_FCST_PERIODS * 1
+        if model_upper in ("RAP", "HRRR", "NAM_NEST", "RRFS", "HRDPS")
+        else NUM_of_FCST_PERIODS * 3
+    )
+
     print(f"Searching for the latest available {model_upper} model run...")
     try:
         if model_upper in ("GEM", "GDPS", "HRDPS"):
-            ...
+            now_utc = datetime.now(timezone.utc)
+            model_run_date = None
+            candidate_runs = []
+            for day_offset in range(2):
+                d_str = (now_utc - timedelta(days=day_offset)).strftime('%Y%m%d')
+                cycles = ("18", "12", "06", "00") if model_upper == "HRDPS" else ("12", "00")
+                for cyc in cycles:
+                    candidate_runs.append((d_str, cyc))
+
+            for d_str, cyc in candidate_runs:
+                if model_upper == "HRDPS":
+                    base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/000/"
+                else:
+                    base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/000/"
+                try:
+                    req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
+                    html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
+                    if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
+                        model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                        date_for_filename = f"{d_str}_{cyc}"
+                        env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
+                        os.environ[env_key] = base_root.replace("/000/", "")
+                        os.environ["ECCC_USE_LONG_NAMES"] = "1" if "AirTemp_AGL-2m" in html else "0"
+                        break
+                except Exception:
+                    continue
+
+            if model_run_date is None:
+                raise RuntimeError(f"No active {model_upper} run found on MSC Datamart.")
+            env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
+            print(f"Latest {model_upper} run found: {model_run_date} UTC ({os.environ[env_key]})")
+
+        elif model_upper in ("HRRR", "RAP"):
+            # Only search 48-hour synoptic cycles (00Z, 06Z, 12Z, 18Z) and verify final fxx is uploaded
+            now_utc = datetime.now(timezone.utc)
+            model_run_date = None
+            candidate_dates = []
+            for day_offset in range(2):
+                day_dt = now_utc - timedelta(days=day_offset)
+                for cyc_hr in (18, 12, 6, 0):
+                    cand_dt = day_dt.replace(hour=cyc_hr, minute=0, second=0, microsecond=0)
+                    if cand_dt <= now_utc:
+                        candidate_dates.append(cand_dt)
+
+            for cand_dt in candidate_dates:
+                try:
+                    H_check = Herbie(
+                        cand_dt.strftime('%Y-%m-%d %H:00'),
+                        model=h_model,
+                        product=h_product,
+                        fxx=NUM_of_FCST_HOURS,
+                        priority=["aws"],
+                    )
+                    if H_check.grib is not None:
+                        model_run_date = pd.to_datetime(cand_dt)
+                        date_for_filename = model_run_date.strftime('%Y%m%d_%H')
+                        break
+                except Exception:
+                    continue
+
+            if model_run_date is None:
+                raise RuntimeError(f"No complete 00Z/06Z/12Z/18Z {model_upper} run found up to F{NUM_of_FCST_HOURS:03d}.")
+            print(f"Latest long {model_upper} run found: {model_run_date} UTC (verified through F{NUM_of_FCST_HOURS:03d})")
+
         else:
-            ...
+            latest_kwargs = {"model": h_model, "product": h_product, "fxx": 0, "periods": 12}
+            if h_domain:
+                latest_kwargs["domain"] = h_domain
+            if model_upper in ("ECMWF_HRES", "ECMWF"):
+                latest_kwargs["resolution"] = "0p25"
+
             H_latest = HerbieLatest(**latest_kwargs)
             model_run_date = pd.to_datetime(H_latest.date)
             date_for_filename = model_run_date.strftime('%Y%m%d_%H')
@@ -1479,14 +1539,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"Could not automatically locate a recent {model_upper} run: {e}")
         sys.exit(1)
-
-
-    NUM_of_FCST_PERIODS = 28
-    NUM_of_FCST_HOURS = (
-        NUM_of_FCST_PERIODS * 1
-        if model_upper in ("RAP", "HRRR", "NAM_NEST", "RRFS", "HRDPS")
-        else NUM_of_FCST_PERIODS * 3
-    )
 
     SN_AmountTotal = 0.0
     FZRA_AmountTotal = 0.0
@@ -1503,10 +1555,8 @@ if __name__ == "__main__":
 
     print(f"\n--- Starting Multi-Stream Prefetched Pipeline for {Modela} ---")
     PREFETCH_WINDOW = 1 if model_upper in ("ECMWF_HRES", "ECMWF") else (2 if model_upper in ("GEM", "GDPS", "HRDPS") else 6)
-    #PREFETCH_WINDOW = 2 if model_upper in ("GEM", "GDPS", "HRDPS", "ECMWF_HRES", "ECMWF") else 6
-    #PREFETCH_WINDOW = 6
+
     with ThreadPoolExecutor(max_workers=PREFETCH_WINDOW) as prefetch_executor:
-        # Queue the first 6 forecast hours simultaneously
         futures_queue = {
             hr: prefetch_executor.submit(fetch_forecast_dataset, hr, model_run_date, date_for_filename, Modela)
             for hr in hours_to_process[:PREFETCH_WINDOW]
@@ -1516,7 +1566,6 @@ if __name__ == "__main__":
             t_start = time.perf_counter()
             print(f"\n[STREAM] Retrieving Prefetched Forecast Hour: {FCST_period}")
             
-            # --- PASTE THE NEW BLOCK HERE ---
             raw_payload, Modelb = futures_queue.pop(FCST_period).result()
             if isinstance(raw_payload, tuple):
                 if raw_payload[0] == "ECMWF":
@@ -1531,29 +1580,10 @@ if __name__ == "__main__":
                     ds_current = _decode_rrfs_herbie(raw_payload)
                 else:
                     ds_current = _decode_standard_herbie(raw_payload, model_upper)
-
-
-
-                
-##                if len(raw_payload) == 3:
-##                    payload_tag, _, _ = raw_payload
-##                    if payload_tag == "GEM":
-##                        ds_current = _decode_gem_herbie(raw_payload)
-##                    elif payload_tag == "HRDPS":
-##                        ds_current = _decode_hrdps_herbie(raw_payload)
-##                    else:
-##                        ds_current = _decode_ecmwf_herbie(raw_payload)
-##                else:
-##                    payload_tag, _ = raw_payload
-##                    if payload_tag == "ECMWF":
-##                        ds_current = _decode_ecmwf_herbie(raw_payload)
-##                    else:
-##                        ds_current = _decode_standard_herbie(raw_payload, model_upper)
             else:
                 ds_current = raw_payload
             t_fetch = time.perf_counter()
 
-            # Keep the 6-hour download pipeline full
             next_window_idx = idx + PREFETCH_WINDOW
             if next_window_idx < len(hours_to_process):
                 next_hr = hours_to_process[next_window_idx]
@@ -1602,11 +1632,9 @@ if __name__ == "__main__":
             gc.collect()
 
     print("\n--- Running Final Cleanup Sweep ---")
-    # Remove any temporary Herbie download folders created inside scripts/ (e.g., ./GFS/, ./HRRR/)
     for temp_dir_name in ("GFS", "HRRR", "RAP", "RRFS", "ECMWF_HRES", "GEM", "HRDPS", "NAM", "NAM_NEST"):
         temp_dir = Path(__file__).resolve().parent / temp_dir_name
         if temp_dir.is_dir():
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    print("Processing complete. Workspace storage cleared.")           
-
+    print("Processing complete. Workspace storage cleared.")
