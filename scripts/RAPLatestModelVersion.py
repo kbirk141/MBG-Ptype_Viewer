@@ -1451,7 +1451,7 @@ if __name__ == "__main__":
 
     h_model, h_product, h_domain = model_map[model_upper]
 
-    NUM_of_FCST_PERIODS = 28
+    NUM_of_FCST_PERIODS = 51
     NUM_of_FCST_HOURS = (
         NUM_of_FCST_PERIODS * 1
         if model_upper in ("RAP", "HRRR", "NAM_NEST", "RRFS", "HRDPS")
