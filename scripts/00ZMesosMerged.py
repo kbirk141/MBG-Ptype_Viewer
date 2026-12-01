@@ -9,9 +9,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_Mesoscale_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
 now_utc = datetime.now(timezone.utc)
 now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
 CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
+
+# Define Global models, filename templates, and forecast hour offsets
+current_utc_hour = datetime.now(timezone.utc).hour
+
+
 
 # 2. Define Mesoscale models, filename templates, and forecast hour offsets
 MODELS = [
@@ -168,12 +174,13 @@ for hr in TIMESTEPS:
                 (target_header_w, int(header_full.height * scale)),
                 Image.Resampling.LANCZOS
             )
+            
+            # Ensure at least 72px height so the larger 54px+ timestamp fits without clipping
+            total_header_h = max(header_resized.height + 4, 72)
 
-            total_header_h = header_resized.height + 4  # Small 4px bottom buffer
-
-            # Assemble this model's 6-column block
             block = Image.new("RGB", (panels_w, total_header_h + target_panel_h), (255, 255, 255))
-            block.paste(header_resized, (6, 2))
+            header_y = max(2, (total_header_h - header_resized.height) // 2)
+            block.paste(header_resized, (6, header_y))
 
             curr_x = 0
             for p in ordered_panels:
@@ -223,6 +230,22 @@ for hr in TIMESTEPS:
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
+canvas_draw = ImageDraw.Draw(final_img)
+    stamp_font_size = max(54, int(canvas_w * 0.012))
+    try:
+        stamp_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", stamp_font_size)
+    except Exception:
+        stamp_font = ImageFont.load_default()
+
+    bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+
+    stamp_x = canvas_w - text_w - 24
+    stamp_y = max(4, (total_header_h - text_h) // 2)
+    canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
+    # ---> END PASTE <---
+    
     out_path = os.path.join(OUTPUT_DIR, f"00Z_Mesoscale_Energy_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
