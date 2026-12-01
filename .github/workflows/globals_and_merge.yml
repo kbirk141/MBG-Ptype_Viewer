@@ -4,8 +4,8 @@ on:
   schedule:
     # ECMWF runs (01:35, 07:35, 13:35, 19:35 UTC)
     - cron: '35 1,7,13,19 * * *'
-    # GFS, HRDPS & Combined Global Panels (03:55, 09:55, 15:55, 21:55 UTC)
-    - cron: '55 3,9,15,21 * * *'
+    # GFS, HRDPS & Combined Global Panels (03:40, 09:40, 15:40, 21:40 UTC)
+    - cron: '40 3,9,15,21 * * *'
     # GEM & Combined Global Panels refresh (04:30, 16:30 UTC)
     - cron: '30 4,16 * * *'
   workflow_dispatch:
@@ -32,9 +32,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. GFS (03:55, 09:55, 15:55, 21:55 UTC)
+      # 1. GFS (03:40, 09:40, 15:40, 21:40 UTC)
       - name: Run GFS & Push
-        if: github.event.schedule == '55 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '40 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -50,9 +50,9 @@ jobs:
           done
           exit 1
 
-      # 2. HRDPS (03:55, 09:55, 15:55, 21:55 UTC)
+      # 2. HRDPS (03:40, 09:40, 15:40, 21:40 UTC)
       - name: Run HRDPS & Push
-        if: github.event.schedule == '55 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '40 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
