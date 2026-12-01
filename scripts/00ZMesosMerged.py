@@ -1,13 +1,17 @@
 import os
 from pathlib import Path
 from datetime import datetime, timezone
-from PIL import Image, ImageDraw
+from zoneinfo import ZoneInfo
+from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_Mesoscale_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+now_utc = datetime.now(timezone.utc)
+now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
 
 # 2. Define Mesoscale models, filename templates, and forecast hour offsets
 MODELS = [
