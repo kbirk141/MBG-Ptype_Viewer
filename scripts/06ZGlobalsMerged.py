@@ -1,13 +1,18 @@
 import os
 from pathlib import Path
 from datetime import datetime, timezone
-from PIL import Image, ImageDraw
+from zoneinfo import ZoneInfo
+from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "06Z_Global_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+now_utc = datetime.now(timezone.utc)
+now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
 
 # 2. Define Global models, filename templates, and forecast hour offsets
 MODELS = [
@@ -165,11 +170,12 @@ for hr in TIMESTEPS:
                 Image.Resampling.LANCZOS
             )
 
-            total_header_h = header_resized.height + 4  # Small 4px bottom buffer
+            # Ensure at least 72px height so the larger 54px+ timestamp fits without clipping
+            total_header_h = max(header_resized.height + 4, 72)
 
-            # Assemble this model's 6-column block
             block = Image.new("RGB", (panels_w, total_header_h + target_panel_h), (255, 255, 255))
-            block.paste(header_resized, (6, 2))
+            header_y = max(2, (total_header_h - header_resized.height) // 2)
+            block.paste(header_resized, (6, header_y))        
 
             curr_x = 0
             for p in ordered_panels:
