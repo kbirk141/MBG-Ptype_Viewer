@@ -23,16 +23,14 @@ if current_utc_hour >= 7:
         {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "ECMWF", "pattern": "ECMWF_00Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     ]
-
-
 else:
     MODELS = [
         {"name": "GFS",   "pattern": "GFS_00Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "ECMWF", "pattern": "ECMWF_18Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
-    ]    
+    ]
 
-# Base timesteps: 0, 3, 6, 9, 12, 15, 18, 21, 24
+# Base timesteps: 0, 3, 6, ..., 84
 TIMESTEPS = range(0, 85, 3)
 
 # Source image proportions
@@ -97,6 +95,7 @@ def crop_standard_panel(img, x_left, x_right, map_top, title_pad, target_panel_h
 
 for hr in TIMESTEPS:
     model_blocks = []
+    total_header_h = 72
 
     for model in MODELS:
         target_hr = hr + model.get("offset", 0)
@@ -186,7 +185,7 @@ for hr in TIMESTEPS:
 
             block = Image.new("RGB", (panels_w, total_header_h + target_panel_h), (255, 255, 255))
             header_y = max(2, (total_header_h - header_resized.height) // 2)
-            block.paste(header_resized, (6, header_y))    
+            block.paste(header_resized, (6, header_y))
 
             curr_x = 0
             for p in ordered_panels:
@@ -226,7 +225,7 @@ for hr in TIMESTEPS:
 
     final_img = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
 
-for idx, block in enumerate(standardized_blocks):
+    for idx, block in enumerate(standardized_blocks):
         if idx >= OUT_ROWS * blocks_per_row:
             break
         row_idx = idx // blocks_per_row
@@ -236,7 +235,6 @@ for idx, block in enumerate(standardized_blocks):
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
-    # ---> PASTE THE HIGHLIGHTED SNIPPET RIGHT HERE <---
     # Stamp creation time in the blank right-hand header area of the top row
     canvas_draw = ImageDraw.Draw(final_img)
     stamp_font_size = max(54, int(canvas_w * 0.012))
@@ -252,8 +250,7 @@ for idx, block in enumerate(standardized_blocks):
     stamp_x = canvas_w - text_w - 24
     stamp_y = max(4, (total_header_h - text_h) // 2)
     canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
-    # ---> END PASTE <---
 
-    out_path = os.path.join(OUTPUT_DIR, f"12Z_Global_Energy_FCSTHour_{hr}.png")
+    out_path = os.path.join(OUTPUT_DIR, f"00Z_Global_Energy_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
