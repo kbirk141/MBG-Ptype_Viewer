@@ -1469,46 +1469,9 @@ if __name__ == "__main__":
     print(f"Searching for the latest available {model_upper} model run...")
     try:
         if model_upper in ("GEM", "GDPS", "HRDPS"):
-            now_utc = datetime.now(timezone.utc)
-            model_run_date = None
-            candidate_runs = []
-            for day_offset in range(2):
-                d_str = (now_utc - timedelta(days=day_offset)).strftime('%Y%m%d')
-                cycles = ("18", "12", "06", "00") if model_upper == "HRDPS" else ("12", "00")
-                for cyc in cycles:
-                    candidate_runs.append((d_str, cyc))
-
-            for d_str, cyc in candidate_runs:
-                if model_upper == "HRDPS":
-                   # base_root = f"https://weather.gc.ca{cyc}/000/"
-                    base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/000/"
-                else:
-                   # base_root = f"https://weather.gc.ca{cyc}/000/"
-                    base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/000/"
-                try:
-                    req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
-                    html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
-                    if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
-                        model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                        date_for_filename = f"{d_str}_{cyc}"
-                        env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
-                        os.environ[env_key] = base_root.replace("/000/", "")
-                        os.environ["ECCC_USE_LONG_NAMES"] = "1" if "AirTemp_AGL-2m" in html else "0"
-                        break
-                except Exception:
-                    continue
-
-            if model_run_date is None:
-                raise RuntimeError(f"No active {model_upper} run found on MSC Datamart.")
-            env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
-            print(f"Latest {model_upper} run found: {model_run_date} UTC ({os.environ[env_key]})")
+            ...
         else:
-            latest_kwargs = {"model": h_model, "product": h_product, "fxx": 0, "periods": 12}
-            if h_domain:
-                latest_kwargs["domain"] = h_domain
-            if model_upper in ("ECMWF_HRES", "ECMWF"):
-                latest_kwargs["resolution"] = "0p25"
-
+            ...
             H_latest = HerbieLatest(**latest_kwargs)
             model_run_date = pd.to_datetime(H_latest.date)
             date_for_filename = model_run_date.strftime('%Y%m%d_%H')
