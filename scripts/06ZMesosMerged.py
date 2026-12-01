@@ -10,6 +10,12 @@ INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "06Z_Mesoscale_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+now_utc = datetime.now(timezone.utc)
+now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
+
+# Define Global models, filename templates, and forecast hour offsets
+current_utc_hour = datetime.now(timezone.utc).hour
 
 # 2. Define Mesoscale models, filename templates, and forecast hour offsets
 MODELS = [
