@@ -1,7 +1,6 @@
 import os
 from pathlib import Path
 from datetime import datetime, timezone
-from PIL import Image, ImageDraw
 from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
