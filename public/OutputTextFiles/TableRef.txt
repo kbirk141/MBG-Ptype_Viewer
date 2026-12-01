@@ -1,0 +1,25 @@
+For reference, in the tables the columns are as follows:
+FCST time - valid time in Z time of the model
+SFCTW - Surface WebBulb T in degrees F.
+ME -  Column Melting Energy J/kg
+RE - Refreeze Energy J/kg
+PICE - Probability of Ice Present
+P-RA - Conditional Probability of RA using the MBG method
+P-FZRA - Conditional Probability of FZRA using the MBG method
+P-SN - Conditional Probability of SN using the MBG method
+P-PL - Conditional Probability of PL using the MBG method
+PTyp - Dominate Precipitation Type: RA-Rain or Drizzle, SN-Snow, PL-Sleet, FZ-Freezing rain or Freezing drizzle, FZPL-Freezing Rain and Sleet, 
+       FZSN-Freezing Rain and Snow, FZPLSN-Freezing Rain Snow and Sleet, SNPL-Snow and Sleet, RASN-Rain and Snow, RAPL-Rain and Sleet, 
+       RAPLSN-Rain Snow and Sleet 
+QPF - model precip in hundreths of an inch
+SN_Amt - 10-to-1 ratio snow amount using the MBG method
+FZ_Amt - Radial FZRA amount from the MBG method using the FRAM model
+PL_Amt - 3-to-1 ratio of the PL amount using the MBG method
+TQPF -  Cumulative or Total QPF
+TSN -  Cumulative or Total SN amounts using a 10-1 ratio
+TFZ -  Cumulative or Total radial FZRA amounts using FRAM model
+TPL -  Cumulative or Total PL amounts using 3-1 ratio
+
+Plan View from the GFS, RAP, HRRR RRFS, GEM HRDPS and ECMWF are also available to the right side of this reference file link. The "ALL GLOBALS View" 
+Displays the latest runs of the GFS, GEM and ECMWF together to make it easy to see timing and placement differences. Similarly, the HRRR, RRFS and 
+RAP are displayed together in the "ALL MESOS View" tab. 
