@@ -2,12 +2,12 @@ name: Meso Models & Combined Panels
 
 on:
   schedule:
-    # HRRR runs (00:39, 06:39, 12:39, 18:39 UTC)
+    # HRRR, RRFS and ECMWF runs (00:39, 06:39, 12:39, 18:39 UTC)
     - cron: '39 0,6,12,18 * * *'
-    # RRFS runs (01:53, 07:53, 13:53, 19:53 UTC - shifted off :59 top-of-hour burst)
-    - cron: '53 1,7,13,19 * * *'
-    # RAP & Combined Meso Panels (03:39, 09:39, 15:39, 21:39 UTC - after 03/09/15/21Z RAP ingests)
-    - cron: '39 3,9,15,21 * * *'
+#    # RRFS runs (01:53, 07:53, 13:53, 19:53 UTC - shifted off :59 top-of-hour burst)
+#    - cron: '53 1,7,13,19 * * *'
+#    # RAP & Combined Meso Panels (03:39, 09:39, 15:39, 21:39 UTC - after 03/09/15/21Z RAP ingests)
+#    - cron: '39 3,9,15,21 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -62,9 +62,9 @@ jobs:
           done
           exit 1
 
-      # 2. RRFS (01:53, 07:53, 13:53, 19:53 UTC)
+      # 2. RRFS (00:39, 06:39, 12:39, 18:39 UTC)
       - name: Run RRFS & Push
-        if: github.event.schedule == '53 1,7,13,19 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event.schedule == '39 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
           cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -82,14 +82,15 @@ jobs:
           done
           exit 1
 
-      # 3. RAP (03:39, 09:39, 15:39, 21:39 UTC)
-      - name: Run RAP & Push
-        if: github.event.schedule == '39 3,9,15,21 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rap'))
+      # 3. ECMWF (00:39, 06:29, 12:29, 18:29 UTC)
+      - name: Run ECMWF & Push
+        if: github.event.schedule == '39 0,6,12,18 * * *' || github.event_name == 'workflow_dispatch'
         run: |
-          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
+          cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
-            git commit -m "Update RAP plan-view PNGs"
+            git commit -m "Update ECMWF plan-view PNGs"
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
@@ -99,11 +100,30 @@ jobs:
             git rebase --abort 2>/dev/null || true
             sleep 3
           done
-          exit 1
+          exit 1          
 
-      # 4. Combined Meso Panels (03:39, 09:39, 15:39, 21:39 UTC - runs immediately after RAP finishes)
+#      # 3. RAP (03:39, 09:39, 15:39, 21:39 UTC)
+#      - name: Run RAP & Push
+#        if: github.event.schedule == '39 3,9,15,21 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rap'))
+#        run: |
+#          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
+#          git add public/PlanViewFiles/
+#          if ! git diff --staged --quiet; then
+#            git commit -m "Update RAP plan-view PNGs"
+#          fi
+#          git checkout -- .
+#          for i in 1 2 3 4 5; do
+#            git rebase --abort 2>/dev/null || true
+#            git pull --rebase -X theirs origin main && git push && exit 0
+#            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+#            git rebase --abort 2>/dev/null || true
+#            sleep 3
+#          done
+#          exit 1
+
+      # 4. Combined Meso Panels (00:39, 06:39, 12:39, 18:39 UTC)
       - name: Run MesosMerged & Push
-        if: github.event.schedule == '39 3,9,15,21 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '39 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           HOUR=$(date -u +%H)
           cd scripts
