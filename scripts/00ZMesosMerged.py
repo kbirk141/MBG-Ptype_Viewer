@@ -22,7 +22,7 @@ current_utc_hour = datetime.now(timezone.utc).hour
 # 2. Define Mesoscale models, filename templates, and forecast hour offsets
 if current_utc_hour >= 4:
     MODELS = [
-        {"name": "RAP",   "pattern": "RAP_03Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "RAP",   "pattern": "RAP_03Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": -3},
         {"name": "HRRR",   "pattern": "HRRR_00Z_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
         {"name": "RRFS", "pattern": "RRFS_00Z_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     ]
