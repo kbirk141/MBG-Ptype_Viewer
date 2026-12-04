@@ -173,3 +173,34 @@ jobs:
             sleep 3
           done
           exit 1
+
+      # 6. Combined Meso Panels 
+      - name: Run MesosMerged & Push
+   #     if: github.event.schedule == '39 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        run: |
+          HOUR=$(date -u +%H)
+          cd scripts
+          if [[ "$HOUR" == "02" || "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
+            micromamba run -n mbg-weather python 00ZMesosMerged.py
+          elif [[ "$HOUR" == "08" || "$HOUR" == "09" || "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" ]]; then
+            micromamba run -n mbg-weather python 06ZMesosMerged.py
+          elif [[ "$HOUR" == "14" || "$HOUR" == "15" || "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" ]]; then
+            micromamba run -n mbg-weather python 12ZMesosMerged.py
+          else
+            micromamba run -n mbg-weather python 18ZMesosMerged.py
+          fi
+          cd ..
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Meso PNGs"
+          fi
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+          
