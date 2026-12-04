@@ -22,13 +22,13 @@ current_utc_hour = datetime.now(timezone.utc).hour
 if current_utc_hour >= 13:
     MODELS = [
         {"name": "GFS",   "pattern": "GFS_06Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-        {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
         {"name": "ECMWF", "pattern": "ECMWF_06Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     ]
 else:
     MODELS = [
         {"name": "GFS",   "pattern": "GFS_06Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-        {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "GEM",   "pattern": "GEM_00Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
         {"name": "ECMWF", "pattern": "ECMWF_00Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
     ]
 
