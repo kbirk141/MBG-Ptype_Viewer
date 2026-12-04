@@ -18,11 +18,26 @@ CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strft
 current_utc_hour = datetime.now(timezone.utc).hour
 
 # 2. Define Mesoscale models, filename templates, and forecast hour offsets
-MODELS = [
-    {"name": "RAP",  "pattern": "RAP_15Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": -3},
-    {"name": "HRRR", "pattern": "HRRR_18Z_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "RRFS", "pattern": "RRFS_18Z_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-]
+if current_utc_hour >= 22:
+    MODELS = [
+        {"name": "RAP",   "pattern": "RAP_21Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": -3},
+        {"name": "HRRR",   "pattern": "HRRR_18Z_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "RRFS", "pattern": "RRFS_18Z_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    ]
+else:
+    MODELS = [
+        {"name": "RAP",   "pattern": "RAP_15Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": 3},
+        {"name": "HRRR",   "pattern": "HRRR_18Z_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "RRFS", "pattern": "RRFS_18Z_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    ]
+
+
+
+#MODELS = [
+#    {"name": "RAP",  "pattern": "RAP_15Z_WinterPrecipAmounts/RAP_PtypeAmounts_FCSTHour_{hr}.png", "offset": -3},
+#    {"name": "HRRR", "pattern": "HRRR_18Z_WinterPrecipAmounts/HRRR_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+#    {"name": "RRFS", "pattern": "RRFS_18Z_WinterPrecipAmounts/RRFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+#]
 
 # Base timesteps: Hourly from 0 to 24 (0, 1, 2, ..., 24)
 TIMESTEPS = range(0, 47, 1)
