@@ -16,11 +16,27 @@ CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strft
 
 # 2. Define Global models, filename templates, and forecast hour offsets
 # Note: GEM Global (GDPS) only runs at 00Z and 12Z, so use 12Z with a +6h offset
-MODELS = [
-    {"name": "GFS",   "pattern": "GFS_18Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
-    {"name": "ECMWF", "pattern": "ECMWF_18Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-]
+
+if current_utc_hour >= 1:
+    MODELS = [
+        {"name": "GFS",   "pattern": "GFS_18Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "ECMWF", "pattern": "ECMWF_18Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    ]
+else:
+    MODELS = [
+        {"name": "GFS",   "pattern": "GFS_18Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+        {"name": "ECMWF", "pattern": "ECMWF_12Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
+    ]
+
+
+
+#MODELS = [
+#    {"name": "GFS",   "pattern": "GFS_18Z_WinterPrecipAmounts/GFS_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+#    {"name": "GEM",   "pattern": "GEM_12Z_WinterPrecipAmounts/GEM_PtypeAmounts_FCSTHour_{hr}.png", "offset": 6},
+#    {"name": "ECMWF", "pattern": "ECMWF_18Z_WinterPrecipAmounts/ECMWF_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+#]
 
 # Base timesteps: 0, 3, 6, 9, 12, 15, 18, 21, 24
 TIMESTEPS = range(0, 85, 3)
