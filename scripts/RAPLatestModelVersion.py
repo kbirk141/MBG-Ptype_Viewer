@@ -652,7 +652,7 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
 
     plt.figtext(0.58, 0.92, f"{Model} Model {date_for_filename} Run", ha="right", fontsize=40, bbox={"facecolor": "white", "alpha": 0.5, "pad": 5})
     plt.figtext(0.12, 0.92, f"FCST Hour {FCST_period} | Valid: {valid_str}", ha="left", fontsize=35)
-    plt.figtext(0.90, 0.92, updated_str, ha="right", fontsize=32, fontweight="bold")
+    #plt.figtext(0.90, 0.92, updated_str, ha="right", fontsize=32, fontweight="bold")
 
     REPO_ROOT = Path(__file__).resolve().parent.parent
     base_dir = REPO_ROOT / "public" / "PlanViewFiles"
