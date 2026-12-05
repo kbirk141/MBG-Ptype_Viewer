@@ -6,14 +6,14 @@ on:
       fcst_periods:
         description: "Number of forecast hours to process"
         required: false
-        default: "28"
+        default: "60"
       plot_members:
         description: "Also plot individual members (true/false)"
         required: false
         default: "false"
   schedule:
     # Run ~2h 45m after each synoptic cycle (00Z, 06Z, 12Z, 18Z) once AWS GRIB2 files finish posting
-    - cron: "45 2,8,14,20 * * *"
+    - cron: "43 2,8,14,20 * * *"
 
 jobs:
   run-rrfs-ensemble:
