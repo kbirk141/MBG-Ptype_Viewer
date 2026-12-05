@@ -1,11 +1,14 @@
 import os
 import sys
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 
-# Ensure the repository root is on sys.path so custom modules (wetbulb, layerEnergy, etc.) import cleanly
-REPO_ROOT = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+# Ensure both scripts/ and the repository root are on sys.path
+SCRIPTS_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+REPO_ROOT = SCRIPTS_DIR.parent
+for _p in (str(SCRIPTS_DIR), str(REPO_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 # Raise open-file limit on Linux/macOS runners if permitted
 if os.name != "nt":
