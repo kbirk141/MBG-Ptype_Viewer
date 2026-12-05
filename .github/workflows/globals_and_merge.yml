@@ -12,9 +12,9 @@ on:
 #    # ECMWF runs (00:29, 06:29, 12:29, 18:29 UTC)
 #    - cron: '29 0,6,12,18 * * *'
     # GFS, HRDPS, RAP  & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
-    - cron: '39 2,8,14,20 * * *'
+    - cron: '49 2,8,14,20 * * *'
     # GEM & Combined Global Panels refresh (02:39, 14:39 UTC)
-    - cron: '39 2,14 * * *'
+    - cron: '49 2,14 * * *'
 
     
   workflow_dispatch:
@@ -45,9 +45,30 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. GFS (02:39, 08:39, 14:39, 20:39 UTC)
+      # 1. HRDPS (02:39, 08:39, 14:39, 20:39 UTC)
+      - name: Run HRDPS & Push
+        if: github.event.schedule == '49 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update HRDPS plan-view PNGs"
+          fi
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+          
+
+      # 2. GFS (02:39, 08:39, 14:39, 20:39 UTC)
       - name: Run GFS & Push
-        if: github.event.schedule == '39 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '49 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -65,9 +86,9 @@ jobs:
           done
           exit 1
           
-      # 2. RAP (02:39, 08:39, 14:39, 20:39 UTC)
+      # 3. RAP (02:39, 08:39, 14:39, 20:39 UTC)
       - name: Run RAP & Push
-        if: github.event.schedule == '39 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '49 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -85,29 +106,10 @@ jobs:
           done
           exit 1          
 
-      # 3. HRDPS (02:39, 08:39, 14:39, 20:39 UTC)
-      - name: Run HRDPS & Push
-        if: github.event.schedule == '39 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py && cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update HRDPS plan-view PNGs"
-          fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1
 
       # 4. GEM (02:39, 14:39 UTC)
       - name: Run GEM & Push
-        if: github.event.schedule == '39 2,14 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '49 2,14 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -176,7 +178,7 @@ jobs:
 
       # 6. Combined Meso Panels 
       - name: Run MesosMerged & Push
-   #     if: github.event.schedule == '39 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+   #     if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           HOUR=$(date -u +%H)
           cd scripts
