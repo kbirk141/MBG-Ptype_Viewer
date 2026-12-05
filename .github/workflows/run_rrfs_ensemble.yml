@@ -1,0 +1,52 @@
+name: Run RRFS Ensemble Winter Precip
+
+on:
+  workflow_dispatch:
+    inputs:
+      fcst_periods:
+        description: "Number of forecast hours to process"
+        required: false
+        default: "28"
+      plot_members:
+        description: "Also plot individual members (true/false)"
+        required: false
+        default: "false"
+  schedule:
+    # Run ~2h 45m after each synoptic cycle (00Z, 06Z, 12Z, 18Z) once AWS GRIB2 files finish posting
+    - cron: "45 2,8,14,20 * * *"
+
+jobs:
+  run-rrfs-ensemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Miniconda & cache environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: true
+          python-version: "3.12"
+          environment-file: environment.yml
+          activate-environment: mbg-weather
+          use-only-tar-bz2: true
+
+      - name: Run RRFS Ensemble Post-Processing
+        shell: bash -el {0}
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/output
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '28' }}
+          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+        run: |
+          python RRFSEnsembleLatestModelVersion.py
+
+      - name: Upload Generated Charts as Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rrfs-ensemble-charts-${{ github.run_number }}
+          path: output/
+          retention-days: 5
