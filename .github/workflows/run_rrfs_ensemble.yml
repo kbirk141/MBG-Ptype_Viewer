@@ -38,7 +38,7 @@ jobs:
         env:
           MBG_MODEL: RRFS_ENSEMBLE
           MBG_OUTPUT_DIR: ${{ github.workspace }}/output
-          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '28' }}
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '60' }}
           MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
         run: |
           python RRFSEnsembleLatestModelVersion.py
