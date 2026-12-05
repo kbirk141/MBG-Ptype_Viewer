@@ -3,7 +3,7 @@ name: Meso Models & Combined Panels
 on:
   schedule:
     # HRRR, RRFS and ECMWF runs (00:39, 06:39, 12:39, 18:39 UTC)
-    - cron: '49 0,6,12,18 * * *'
+    - cron: '59 0,6,12,18 * * *'
 #    # RRFS runs (01:53, 07:53, 13:53, 19:53 UTC - shifted off :59 top-of-hour burst)
 #    - cron: '53 1,7,13,19 * * *'
 #    # RAP & Combined Meso Panels (03:39, 09:39, 15:39, 21:39 UTC - after 03/09/15/21Z RAP ingests)
@@ -45,7 +45,7 @@ jobs:
 
       # 1. ECMWF (00:39, 06:29, 12:29, 18:29 UTC)
       - name: Run ECMWF & Push
-        if: github.event.schedule == '49 0,6,12,18 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '59 0,6,12,18 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -65,7 +65,7 @@ jobs:
 
       # 2. HRRR (00:39, 06:39, 12:39, 18:39 UTC)
       - name: Run HRRR & Push
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         run: |
           cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
           git add public/PlanViewFiles/
@@ -84,7 +84,7 @@ jobs:
 
       # 3. RRFS (00:39, 06:39, 12:39, 18:39 UTC)
       - name: Run RRFS & Push
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
           cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
@@ -124,7 +124,7 @@ jobs:
 
       # 4. Combined Meso Panels (00:39, 06:39, 12:39, 18:39 UTC)
       - name: Run MesosMerged & Push
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+     #   if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           HOUR=$(date -u +%H)
           cd scripts
