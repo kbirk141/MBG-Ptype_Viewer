@@ -2024,7 +2024,7 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
 
 if __name__ == "__main__":
     Modela = os.environ.get("MBG_MODEL", "RRFS_ENSEMBLE")
-    num_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
+    num_periods = int(os.environ.get("MBG_FCST_PERIODS", "60"))
     plot_members = os.environ.get("MBG_PLOT_MEMBERS", "false").lower() == "true"
     model_upper = Modela.upper()
 
