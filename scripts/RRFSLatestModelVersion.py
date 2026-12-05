@@ -1511,16 +1511,36 @@ if __name__ == "__main__":
             env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
             print(f"Latest {model_upper} run found: {model_run_date} UTC ({os.environ[env_key]})")
         else:
-            latest_kwargs = {"model": h_model, "product": h_product, "fxx": 0, "periods": 12}
-            if h_domain:
-                latest_kwargs["domain"] = h_domain
-            if model_upper in ("ECMWF_HRES", "ECMWF"):
-                latest_kwargs["resolution"] = "0p25"
+            # Generate the last 4 synoptic 6-hourly cycles (00Z, 06Z, 12Z, 18Z)
+            latest_synoptic = pd.Timestamp.now("utc").floor("6h").tz_localize(None)
+            candidate_dates = pd.date_range(latest_synoptic, periods=4, freq="-6h")
 
-            H_latest = HerbieLatest(**latest_kwargs)
+            H_latest = None
+            for cand_date in candidate_dates:
+                h_kwargs = {
+                    "date": cand_date,
+                    "model": h_model,
+                    "product": h_product,
+                    "fxx": 0,
+                    "priority": ["aws"],
+                    "verbose": False,
+                }
+                if h_domain:
+                    h_kwargs["domain"] = h_domain
+                if model_upper in ("ECMWF_HRES", "ECMWF"):
+                    h_kwargs["resolution"] = "0p25"
+
+                H_test = Herbie(**h_kwargs)
+                if H_test.grib is not None:
+                    H_latest = H_test
+                    break
+
+            if H_latest is None:
+                raise RuntimeError(f"No 00/06/12/18Z run found for {model_upper} in the last 24 hours.")
+
             model_run_date = pd.to_datetime(H_latest.date)
             date_for_filename = model_run_date.strftime('%Y%m%d_%H')
-            print(f"Latest {model_upper} run found: {model_run_date} UTC")
+            print(f"Latest {model_upper} synoptic run found: {model_run_date} UTC")
     except Exception as e:
         print(f"Could not automatically locate a recent {model_upper} run: {e}")
         sys.exit(1)
