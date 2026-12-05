@@ -15,38 +15,59 @@ on:
     # Run ~2h 45m after each synoptic cycle (00Z, 06Z, 12Z, 18Z) once AWS GRIB2 files finish posting
     - cron: "43 2,8,14,20 * * *"
 
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   run-rrfs-ensemble:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Miniconda & cache environment
-        uses: conda-incubator/setup-miniconda@v3
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
         with:
-          auto-update-conda: true
-          python-version: "3.12"
           environment-file: environment.yml
-          activate-environment: mbg-weather
-          use-only-tar-bz2: true
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
 
-      - name: Run RRFS Ensemble Post-Processing
-        shell: bash -el {0}
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Run RRFS Ensemble & Push
         env:
           MBG_MODEL: RRFS_ENSEMBLE
-          MBG_OUTPUT_DIR: ${{ github.workspace }}/output
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
           MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '60' }}
           MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
         run: |
-          python RRFSEnsembleLatestModelVersion.py
-
-      - name: Upload Generated Charts as Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rrfs-ensemble-charts-${{ github.run_number }}
-          path: output/
-          retention-days: 5
+          cd scripts
+          micromamba run -n mbg-weather python RRFSEnsembleLatestModelVersion.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update RRFS Ensemble plan-view PNGs"
+          fi
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
