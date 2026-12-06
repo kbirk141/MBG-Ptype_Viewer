@@ -1,8 +1,8 @@
-name: RRFS Ensembles Models & Combined Panels
+name: 00Z RRFS Ensemble Merge
 
 on:
   schedule:
-    # GFS, HRDPS, RAP & Combined Global Panels (02:59, 08:59, 14:59, 20:59 UTC)
+    # Runs at 02:59, 08:59, 14:59, and 20:59 UTC
     - cron: '59 2,8,14,20 * * *'
   workflow_dispatch:
 
@@ -14,35 +14,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  run-globals:
+  run-rrfs-merge:
     runs-on: ubuntu-latest
     env:
       PYTHONUNBUFFERED: "1"
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: mamba-org/setup-micromamba@v2
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment.yml
           environment-name: mbg-weather
 
-      - name: Configure Git
+      - name: Run 00ZRRFS_ENSEMBLE_Merge.py
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
+
+      - name: Commit and push generated files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Run Merged & Push Ensembles
-        run: |
-          HOUR=$(date -u +%H)
-          cd scripts
-          if [[ "$HOUR" == "02" || "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
-            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
-          else
-            # Update this filename if the afternoon/evening run uses a different script (e.g., 12Z)
-            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
-          fi
-          cd ..
 
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
@@ -58,7 +53,6 @@ jobs:
             sleep 3
           done
           exit 1
-          
 
 
 
