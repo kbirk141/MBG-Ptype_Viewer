@@ -85,29 +85,9 @@ jobs:
             sleep 3
           done
           exit 1
-          
-      # 3. RAP (02:39, 08:39, 14:39, 20:39 UTC)
-      - name: Run RAP & Push
-        if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
-        run: |
-          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update RAP plan-view PNGs"
-          fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1          
+            
 
-
-      # 4. GEM (02:39, 14:39 UTC)
+      # 3. GEM (02:39, 14:39 UTC)
       - name: Run GEM & Push
         if: github.event.schedule == '59 2,14 * * *' || github.event_name == 'workflow_dispatch'
         run: |
@@ -126,6 +106,28 @@ jobs:
             sleep 3
           done
           exit 1
+          
+
+      # 4. RAP (02:39, 08:39, 14:39, 20:39 UTC)
+      - name: Run RAP & Push
+        if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update RAP plan-view PNGs"
+          fi
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1      
+          
 
  #     # 5. ECMWF (00:29, 06:29, 12:29, 18:29 UTC)
  #     - name: Run ECMWF & Push
