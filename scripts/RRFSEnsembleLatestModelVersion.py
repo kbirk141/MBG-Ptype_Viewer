@@ -908,12 +908,12 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
 def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 75)):
     """
     Computes:
-      1. 'RRFS_ENS_MEAN': Ensemble mean of PotSN, PotPL, PotFZRA, PotRA, ProbIcePresent, and
-         Snow/Ice/Rain/PL amounts, deriving dominant P-types directly from those averaged
-         PotRA/PotSN/PotFZRA/PotPL fields rather than averaged melting/refreezing energies.
-      2. 'RRFS_ENS_P25', 'RRFS_ENS_P50', 'RRFS_ENS_P75': 25th, 50th, and 75th percentiles
-         across the ensemble members for each P-type potential (PotSN, PotPL, PotFZRA, PotRA),
-         Snow and Ice amounts/totals, ProbIce present, and Melting & Refreezing energies.
+    1. 'RRFS_ENS_MEAN': Ensemble mean of PotSN, PotPL, PotFZRA, PotRA, ProbIcePresent, and
+       Snow/Ice/Rain/PL amounts, deriving dominant P-types directly from those averaged
+       PotRA/PotSN/PotFZRA/PotPL fields.
+    2. 'RRFS_ENS_P25', 'RRFS_ENS_P50', 'RRFS_ENS_P75': 25th, 50th, and 75th percentiles
+       across the ensemble members for each P-type potential, dominant/mixed P-type masks,
+       SLP, Snow and Ice amounts/totals, ProbIce present, and Melting & Refreezing energies.
     """
     ref = member_fields_list[0]
     n_mem = len(member_fields_list)
@@ -939,7 +939,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
     mean_tw_SFC = _mean_da("tw_SFC")
     mean_SLP = _mean_da("SLP")
 
-    ens_ptype_masks = compute_dominant_ptype_layers(
+    ens_mean_ptype_masks = compute_dominant_ptype_layers(
         mean_ProbSN, mean_ProbRA, mean_ProbFZRA, mean_ProbPL, mean_TPTimeNOW
     )
 
@@ -965,7 +965,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "longitude": ref["longitude"],
             "latitude": ref["latitude"],
             "title_label": f"RRFS Ensemble Mean ({n_mem} Members)",
-            **ens_ptype_masks,
+            **ens_mean_ptype_masks,
         }
     }
 
@@ -974,6 +974,8 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
         "ProbPL",
         "ProbFZRA",
         "ProbRA",
+        "TPTimeNOW",
+        "SLP",
         "SN_amounts",
         "SN_AmountTotal",
         "FZRA_amounts",
@@ -989,6 +991,13 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
 
     for p in percentiles:
         model_tag = f"RRFS_ENS_P{int(p):02d}"
+        pct_ptype_masks = compute_dominant_ptype_layers(
+            pct_grids["ProbSN"][p],
+            pct_grids["ProbRA"][p],
+            pct_grids["ProbFZRA"][p],
+            pct_grids["ProbPL"][p],
+            pct_grids["TPTimeNOW"][p],
+        )
         outputs[model_tag] = {
             "totalEnergyFull": pct_grids["totalEnergyFull"][p],
             "totalEnergyAloft": pct_grids["totalEnergyAloft"][p],
@@ -998,7 +1007,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "ProbFZRA": pct_grids["ProbFZRA"][p],
             "ProbSN": pct_grids["ProbSN"][p],
             "ProbPL": pct_grids["ProbPL"][p],
-            "TPTimeNOW": mean_TPTimeNOW,
+            "TPTimeNOW": pct_grids["TPTimeNOW"][p],
             "RA_amounts": pct_grids["RA_amounts"][p],
             "SN_amounts": pct_grids["SN_amounts"][p],
             "SN_AmountTotal": pct_grids["SN_AmountTotal"][p],
@@ -1006,11 +1015,11 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "FZRA_amounts": pct_grids["FZRA_amounts"][p],
             "FZRA_AmountTotal": pct_grids["FZRA_AmountTotal"][p],
             "tw_SFC": mean_tw_SFC,
-            "SLP": mean_SLP,
+            "SLP": pct_grids["SLP"][p],
             "longitude": ref["longitude"],
             "latitude": ref["latitude"],
             "title_label": f"RRFS Ensemble {int(p)}th Percentile ({n_mem} Members)",
-            **ens_ptype_masks,
+            **pct_ptype_masks,
         }
 
     return outputs
