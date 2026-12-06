@@ -11,11 +11,12 @@ on:
 
 #    # ECMWF runs (00:29, 06:29, 12:29, 18:29 UTC)
 #    - cron: '29 0,6,12,18 * * *'
-    # GFS, HRDPS, RAP  & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
+    # GFS, HRDPS & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
     - cron: '59 2,8,14,20 * * *'
     # GEM & Combined Global Panels refresh (02:39, 14:39 UTC)
     - cron: '59 2,14 * * *'
-
+    # RAP & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
+    - cron: '19 3,9,15,21 * * *'
     
   workflow_dispatch:
 
@@ -110,7 +111,7 @@ jobs:
 
       # 4. RAP (02:39, 08:39, 14:39, 20:39 UTC)
       - name: Run RAP & Push
-        if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '19 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
