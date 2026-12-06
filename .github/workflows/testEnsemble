@@ -2,15 +2,7 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-#    # ECMWF runs (01:35, 07:35, 13:35, 19:35 UTC)
-#    - cron: '35 1,7,13,19 * * *'
-#    # GFS, HRDPS & Combined Global Panels (03:40, 09:40, 15:40, 21:40 UTC)
-#    - cron: '40 3,9,15,21 * * *'
-#    # GEM & Combined Global Panels refresh (04:30, 16:30 UTC)
-#    - cron: '30 4,16 * * *'
 
-#    # ECMWF runs (00:29, 06:29, 12:29, 18:29 UTC)
-#    - cron: '29 0,6,12,18 * * *'
     # GFS, HRDPS, RAP  & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
     - cron: '59 2,8,14,20 * * *'
 
@@ -53,13 +45,10 @@ jobs:
           HOUR=$(date -u +%H)
           cd scripts
           if [[ "$HOUR" == "02" || "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
-            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merged.py
-         # elif [[ "$HOUR" == "08" || "$HOUR" == "09" || "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" ]]; then
-         #   micromamba run -n mbg-weather python 06ZMesosMerged.py
-         # elif [[ "$HOUR" == "14" || "$HOUR" == "15" || "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" ]]; then
-          #  micromamba run -n mbg-weather python 12ZMesosMerged.py
+            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
+
           else
-            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merged.py
+            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
           fi
           cd ..
           git add public/PlanViewFiles/
