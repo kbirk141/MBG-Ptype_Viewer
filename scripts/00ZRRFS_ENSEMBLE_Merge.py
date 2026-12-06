@@ -14,8 +14,9 @@ now_utc = datetime.now(timezone.utc)
 now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
 CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
 
-# 2. Define Global models, filename templates, and forecast hour offsets
+# Define Global models, filename templates, and forecast hour offsets
 current_utc_hour = datetime.now(timezone.utc).hour
+
 
 MODELS = [
     {"name": "RRFS_ENS_P25",   "pattern": "RRFS_ENS_P25/rrfs/RRFS_ENS_P25_00Z_WinterPrecipAmounts/RRFS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},      
@@ -26,6 +27,7 @@ MODELS = [
 
 # Base timesteps: 0, 1, 2, ..., 60
 TIMESTEPS = range(0, 61, 1)
+
 
 # Source image proportions
 HEADER_RATIO = 0.038
@@ -89,7 +91,6 @@ def crop_standard_panel(img, x_left, x_right, map_top, title_pad, target_panel_h
 
 for hr in TIMESTEPS:
     model_blocks = []
-    total_header_h = 72
 
     for model in MODELS:
         target_hr = hr + model.get("offset", 0)
@@ -173,7 +174,7 @@ for hr in TIMESTEPS:
                 (target_header_w, int(header_full.height * scale)),
                 Image.Resampling.LANCZOS
             )
-
+            
             # Ensure at least 72px height so the larger 54px+ timestamp fits without clipping
             total_header_h = max(header_resized.height + 4, 72)
 
@@ -194,7 +195,7 @@ for hr in TIMESTEPS:
 
     valid_blocks = [b for b in model_blocks if b is not None]
     if not valid_blocks:
-        print(f"Skipping Global at base hour {hr:03d}: No images found.")
+        print(f"Skipping Mesoscale at base hour {hr:03d}: No images found.")
         continue
 
     # Standardize all 6-panel blocks to the exact same dimensions
@@ -229,7 +230,6 @@ for hr in TIMESTEPS:
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
-    # Stamp creation time in the blank right-hand header area of the top row
     canvas_draw = ImageDraw.Draw(final_img)
     stamp_font_size = max(54, int(canvas_w * 0.012))
     try:
@@ -244,7 +244,8 @@ for hr in TIMESTEPS:
     stamp_x = canvas_w - text_w - 24
     stamp_y = max(4, (total_header_h - text_h) // 2)
     canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
-
+    # ---> END PASTE <---
+    
     out_path = os.path.join(OUTPUT_DIR, f"00Z_RRFS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
