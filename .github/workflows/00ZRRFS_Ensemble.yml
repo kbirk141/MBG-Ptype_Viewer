@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   schedule:
     # Runs at 02:59, 08:59, 14:59, and 20:59 UTC
-    - cron: "59 2,8,14,20 * * *"
+   # - cron: "59 2,8,14,20 * * *"
 
 permissions:
   contents: write
