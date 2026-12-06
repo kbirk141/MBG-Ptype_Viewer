@@ -100,4 +100,85 @@ jobs:
           done
           exit 1
 
+      - name: Run 06ZRRFS_ENSEMBLE_Merge & Push
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+        run: |
+          cd scripts
+          ls -la
+          micromamba run -n mbg-weather python 06ZRRFS_ENSEMBLE_Merge.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Meso PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1   
+
+
+      - name: Run 12ZRRFS_ENSEMBLE_Merge & Push
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+        run: |
+          cd scripts
+          ls -la
+          micromamba run -n mbg-weather python 12ZRRFS_ENSEMBLE_Merge.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Meso PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1  
+
+      - name: Run 18ZRRFS_ENSEMBLE_Merge & Push
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+        run: |
+          cd scripts
+          ls -la
+          micromamba run -n mbg-weather python 18ZRRFS_ENSEMBLE_Merge.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Meso PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
           
