@@ -46,21 +46,24 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Run RRFS Ensemble & Push
-        env:
-          MBG_MODEL: RRFS_ENSEMBLE
-          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
-          MBG_WORK_DIR: /tmp/mbg_work_grib
-          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '60' }}
-          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+
+ - name: Run GlobalsMerged & Push
         run: |
+          HOUR=$(date -u +%H)
           cd scripts
-          micromamba run -n mbg-weather python RRFSEnsembleLatestModelVersion.py
+          if [[ "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" || "$HOUR" == "08" || "$HOUR" == "09" ]]; then
+            micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merged.py
+         # elif [[ "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" || "$HOUR" == "14" || "$HOUR" == "15" ]]; then
+         #   micromamba run -n mbg-weather python 06ZGlobalsMerged.py
+         # elif [[ "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" || "$HOUR" == "20" || "$HOUR" == "21" ]]; then
+         #   micromamba run -n mbg-weather python 12ZGlobalsMerged.py
+         # else
+          #  micromamba run -n mbg-weather python 18ZGlobalsMerged.py
+          fi
           cd ..
-          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
-            git commit -m "Update RRFS Ensemble plan-view PNGs"
+            git commit -m "Update Combined Global PNGs"
           fi
           git checkout -- .
           for i in 1 2 3 4 5; do
@@ -70,4 +73,4 @@ jobs:
             git rebase --abort 2>/dev/null || true
             sleep 3
           done
-          exit 1
+          exit 1        
