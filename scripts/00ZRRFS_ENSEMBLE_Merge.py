@@ -84,7 +84,7 @@ def find_legend_bbox_y(gray_img, x_left, x_right, y_start, y_end):
                 break
 
     if active_ys:
-        return active_ys[0], active_ys[-1] + 2
+        return active_ys[0], active_ys[-1] + 4
     return y_start, y_end
 
 
@@ -136,9 +136,9 @@ for hr in TIMESTEPS:
             gray = img.convert("L")
             hdr_scan_h = int(h * HEADER_SCAN_RATIO)
 
-            # 1. Separately crop the left label ("RRFS Ensemble...") and center label ("FCST Hour ... | Valid ...")
+            # 1. Scan all the way to `w` on the right so "FCST Hour X | Valid: ..." is never clipped
             hdr_left = crop_tight_text(img, 0, 0, int(w * 0.48), hdr_scan_h)
-            hdr_mid  = crop_tight_text(img, int(w * 0.48), 0, int(w * 0.88), hdr_scan_h)
+            hdr_mid  = crop_tight_text(img, int(w * 0.48), 0, w, hdr_scan_h)
 
             # 2. Column X-bounds (+12px on col1_left prevents any col0 colorbar pixel bleed)
             panel_w = w / SRC_COLS
@@ -160,17 +160,17 @@ for hr in TIMESTEPS:
             p7_map_top, _          = find_map_box_y(gray, col1_left, col1_right, row2_scan_top, row2_scan_bot)
             p10_map_top, _         = find_map_box_y(gray, col4_left, col4_right, row2_scan_top, row2_scan_bot)
 
-            # 4. Generous bottom_pad (0.092) ensures all 4 rows of Panel 2's ptype color key fit unclipped
-            title_pad = int(h * 0.025)
-            bottom_pad = int(h * 0.092)
+            # 4. Tighter title_pad (0.021) + generous bottom_pad (0.098) so all 4 rows of Panel 2's key fit
+            title_pad = int(h * 0.021)
+            bottom_pad = int(h * 0.098)
             map_h = p1_map_bot - p1_map_top
             target_panel_h = title_pad + map_h + bottom_pad
 
-            # --- Build Panel 2 (MBG Ptypes and MSLP) capturing all color key rows above Panel 7's title ---
+            # --- Build Panel 2 (MBG Ptypes and MSLP) capturing all 4 color key rows ---
             p2_top_crop = max(0, p2_map_top - title_pad)
             p2_map_part = img.crop((col1_left, p2_top_crop, col1_right, p2_map_bot + 2))
 
-            leg_scan_end = max(p2_map_bot + 10, p7_map_top - title_pad - 2)
+            leg_scan_end = max(p2_map_bot + 10, p7_map_top - title_pad + 8)
             leg_y1, leg_y2 = find_legend_bbox_y(
                 gray, col1_left, col1_right, p2_map_bot + 3, leg_scan_end
             )
@@ -198,7 +198,7 @@ for hr in TIMESTEPS:
             ordered_panels = [p2, p5, p10, p6, p7, p1]
             panels_w = sum(p.width for p in ordered_panels)
 
-            # Larger, sharper header text (76px tall inside a 104px header bar)
+            # Header text (76px tall inside a 104px header bar)
             target_text_h = 76
             row_header_h = 104
 
