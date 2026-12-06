@@ -5,10 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
-OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "06Z_RRFS_Ensemble_Combined")
+OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_RRFS_Ensemble_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
@@ -194,7 +192,6 @@ for hr in TIMESTEPS:
             ordered_panels = [p2, p5, p10, p6, p7, p1]
             panels_w = sum(p.width for p in ordered_panels)
 
-            # Header text (76px tall inside a 104px header bar)
             # Header bar layout: keep model label on the left, enlarge & center FCST Hour title
             left_text_h = 76
             fcst_text_h = 98
@@ -239,7 +236,6 @@ for hr in TIMESTEPS:
 
     # Standardize all 6-panel blocks to the exact same dimensions
     block_w, block_h = valid_pairs[0][0].size
-    top_header_h = valid_pairs[0][1]
 
     standardized_blocks = []
     for idx, b in enumerate(model_blocks):
@@ -276,19 +272,6 @@ for hr in TIMESTEPS:
         x_pos = col_idx * block_w
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
-
-    # Draw top-right timestamp aligned to the first row's header height
-    canvas_draw = ImageDraw.Draw(final_img)
-    stamp_font_size = max(64, int(canvas_w * 0.014))
-    stamp_font = load_stamp_font(stamp_font_size)
-
-    bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
-    text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
-
-    stamp_x = canvas_w - text_w - 24
-    stamp_y = max(4, (top_header_h - text_h) // 2)
-    canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
 
     out_path = os.path.join(OUTPUT_DIR, f"00Z_RRFS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
