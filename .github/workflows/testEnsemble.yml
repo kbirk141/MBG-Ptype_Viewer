@@ -1,4 +1,4 @@
-name: Global Models & Combined Panels
+name: RRFS Ensembles Models & Combined Panels
 
 on:
   schedule:
@@ -32,7 +32,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Run Merged & Push
+      - name: Run Merged & Push Ensembles
         run: |
           HOUR=$(date -u +%H)
           cd scripts
