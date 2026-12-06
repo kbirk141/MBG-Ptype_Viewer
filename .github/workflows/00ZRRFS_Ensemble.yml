@@ -1,10 +1,10 @@
 name: 00Z RRFS Ensemble Merge
 
 on:
+  workflow_dispatch:
   schedule:
     # Runs at 02:59, 08:59, 14:59, and 20:59 UTC
-    - cron: '59 2,8,14,20 * * *'
-  workflow_dispatch:
+    - cron: "59 2,8,14,20 * * *"
 
 permissions:
   contents: write
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   run-rrfs-merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       PYTHONUNBUFFERED: "1"
 
@@ -28,15 +29,25 @@ jobs:
         with:
           environment-file: environment.yml
           environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
 
-      - name: Run 00ZRRFS_ENSEMBLE_Merge.py
-        working-directory: scripts
-        run: micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
-
-      - name: Commit and push generated files
+      - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Run 00ZRRFS_ENSEMBLE_Merge & Push
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+        run: |
+          cd scripts
+          ls -la
+          micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
 
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
