@@ -1,7 +1,5 @@
 import os
 from pathlib import Path
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
@@ -9,10 +7,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
 OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "06Z_RRFS_Ensemble_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-now_utc = datetime.now(timezone.utc)
-now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
-CREATED_STAMP = f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} ({now_chi.strftime('%I:%M %p %Z')})"
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
@@ -198,21 +192,30 @@ for hr in TIMESTEPS:
             ordered_panels = [p2, p5, p10, p6, p7, p1]
             panels_w = sum(p.width for p in ordered_panels)
 
-            # Header text (76px tall inside a 104px header bar)
-            target_text_h = 76
-            row_header_h = 104
+            # Header bar layout: keep model label on the left, enlarge & center FCST Hour title
+            left_text_h = 76
+            fcst_text_h = 98
+            row_header_h = 124
 
             block = Image.new("RGB", (panels_w, row_header_h + target_panel_h), (255, 255, 255))
-            cursor_x = 20
+            left_end_x = 20
 
-            for part in (hdr_left, hdr_mid):
-                if part is not None and part.height > 0:
-                    scale = target_text_h / part.height
-                    new_w = max(1, int(part.width * scale))
-                    part_resized = part.resize((new_w, target_text_h), Image.Resampling.LANCZOS)
-                    paste_y = (row_header_h - target_text_h) // 2
-                    block.paste(part_resized, (cursor_x, paste_y))
-                    cursor_x += new_w + 56
+            if hdr_left is not None and hdr_left.height > 0:
+                scale = left_text_h / hdr_left.height
+                new_w = max(1, int(hdr_left.width * scale))
+                left_resized = hdr_left.resize((new_w, left_text_h), Image.Resampling.LANCZOS)
+                paste_y = (row_header_h - left_text_h) // 2
+                block.paste(left_resized, (left_end_x, paste_y))
+                left_end_x += new_w + 40
+
+            if hdr_mid is not None and hdr_mid.height > 0:
+                scale = fcst_text_h / hdr_mid.height
+                new_w = max(1, int(hdr_mid.width * scale))
+                mid_resized = hdr_mid.resize((new_w, fcst_text_h), Image.Resampling.LANCZOS)
+                paste_y = (row_header_h - fcst_text_h) // 2
+                # Center across the row, ensuring it never overlaps the left model label
+                center_x = max(left_end_x, (panels_w - new_w) // 2)
+                block.paste(mid_resized, (center_x, paste_y))
 
             curr_x = 0
             for p in ordered_panels:
@@ -233,7 +236,6 @@ for hr in TIMESTEPS:
 
     # Standardize all 6-panel blocks to the exact same dimensions
     block_w, block_h = valid_pairs[0][0].size
-    top_header_h = valid_pairs[0][1]
 
     standardized_blocks = []
     for idx, b in enumerate(model_blocks):
@@ -270,19 +272,6 @@ for hr in TIMESTEPS:
         x_pos = col_idx * block_w
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
-
-    # Draw top-right timestamp aligned to the first row's header height
-    canvas_draw = ImageDraw.Draw(final_img)
-    stamp_font_size = max(64, int(canvas_w * 0.014))
-    stamp_font = load_stamp_font(stamp_font_size)
-
-    bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
-    text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
-
-    stamp_x = canvas_w - text_w - 24
-    stamp_y = max(4, (top_header_h - text_h) // 2)
-    canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
 
     out_path = os.path.join(OUTPUT_DIR, f"06Z_RRFS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
