@@ -50,7 +50,7 @@ class MBG_Ptypes:
             ProbRA = xr.where(ProbRA>100, 100, ProbRA)
             ProbRA = xr.where(ProbRA<0, 0, ProbRA)
             
-#            ProbRA = xr.where(TP>=0.001, ProbRA, 0)   
+            ProbRA = xr.where(TP>=0.001, ProbRA, 0)   
         
             return ProbRA 
 
@@ -105,7 +105,7 @@ class MBG_Ptypes:
 
             ProbFZRA = xr.where(ProbFZRA<0, 0, ProbFZRA)
     
-#            ProbFZRA = xr.where(TP>0.001, ProbFZRA, 0)  
+            ProbFZRA = xr.where(TP>0.001, ProbFZRA, 0)  
             # ProbFZRA = ProbFZRA * POP/100     
             
             return ProbFZRA 
@@ -209,7 +209,7 @@ class MBG_Ptypes:
             ProbSN = xr.where((PETotalAloftWB > 0), np.where((SFCTW >273.15), ProbSN*0.5, ProbSN),ProbSN)
     
             ProbSN = xr.where(SFCTW>274.82, 0, ProbSN)   
-#            ProbSN = xr.where(TP>0.001, ProbSN, 0)  
+            ProbSN = xr.where(TP>0.001, ProbSN, 0)  
     
             return ProbSN
 
@@ -270,7 +270,7 @@ class MBG_Ptypes:
             ProbPL = xr.where(ProbPL>100, 100, ProbPL)
             ProbPL = xr.where(ProbPL<0, 0, ProbPL)
     
-#            ProbPL = xr.where(TP>0.001, ProbPL, 0)  
+            ProbPL = xr.where(TP>0.001, ProbPL, 0)  
    
             return ProbPL  
 
