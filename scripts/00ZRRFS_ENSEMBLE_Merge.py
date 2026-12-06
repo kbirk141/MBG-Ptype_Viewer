@@ -22,12 +22,12 @@ MODELS = [
 ]
 
 # Base timesteps: 0, 1, 2, ..., 60
-TIMESTEPS = range(0, 11, 1)
+TIMESTEPS = range(0, 61, 1)
 
 # Source image proportions
-HEADER_SCAN_RATIO = 0.065  # Generous top scan height to capture header text before auto-trimming
-HEADER_END_X = 0.72        # Right edge of the header text (trims blank space on far right)
-HEADER_SCALE = 0.65        # Scale factor for header width relative to the 6-panel row
+HEADER_SCAN_RATIO = 0.095  # Tall enough to capture the entire header line + valid time below it
+HEADER_END_X = 0.85        # Captures the full header width before auto-trimming whitespace
+HEADER_SCALE = 0.40        # Keeps the header font proportional to the Updated timestamp
 SRC_COLS = 5
 
 # Output grid dimensions: 3 rows x 6 columns (1 model per row, 3 models stacked vertically)
@@ -130,9 +130,9 @@ for hr in TIMESTEPS:
                 x0, y0, x1, y1 = hdr_bbox
                 header_full = header_raw.crop((
                     max(0, x0 - 4),
-                    max(0, y0 - 2),
+                    max(0, y0 - 4),
                     min(header_raw.width, x1 + 4),
-                    min(header_raw.height, y1 + 2),
+                    min(header_raw.height, y1 + 4),
                 ))
             else:
                 header_full = header_raw
@@ -195,16 +195,16 @@ for hr in TIMESTEPS:
             ordered_panels = [p2, p5, p10, p6, p7, p1]
             panels_w = sum(p.width for p in ordered_panels)
 
-            # Scale the header to HEADER_SCALE (65%) of the 6-panel width
+            # Scale header proportionally, capping height at 64px so it fits cleanly inside the 72px bar
             target_header_w = int(panels_w * HEADER_SCALE)
-            scale = target_header_w / max(1, header_full.width)
+            scale = min(target_header_w / max(1, header_full.width), 64 / max(1, header_full.height))
             header_resized = header_full.resize(
-                (target_header_w, max(1, int(header_full.height * scale))),
+                (max(1, int(header_full.width * scale)), max(1, int(header_full.height * scale))),
                 Image.Resampling.LANCZOS,
             )
 
             # Ensure at least 72px height so the top-right timestamp fits without clipping
-            row_header_h = max(header_resized.height + 8, 72)
+            row_header_h = max(header_resized.height + 12, 72)
 
             block = Image.new("RGB", (panels_w, row_header_h + target_panel_h), (255, 255, 255))
             header_y = max(2, (row_header_h - header_resized.height) // 2)
