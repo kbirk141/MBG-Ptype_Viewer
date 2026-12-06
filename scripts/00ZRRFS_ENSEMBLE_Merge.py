@@ -22,18 +22,31 @@ MODELS = [
 ]
 
 # Base timesteps: 0, 1, 2, ..., 60
-TIMESTEPS = range(0, 61, 1)
+TIMESTEPS = range(0, 5, 1)
 
 # Source image proportions
-HEADER_SCAN_RATIO = 0.095  # Tall enough to capture the entire header line + valid time below it
-HEADER_END_X = 0.85        # Captures the full header width before auto-trimming whitespace
-HEADER_SCALE = 0.40        # Keeps the header font proportional to the Updated timestamp
+HEADER_SCAN_RATIO = 0.085  # Top region containing both the Model/Run label and FCST Hour/Valid text
 SRC_COLS = 5
 
 # Output grid dimensions: 3 rows x 6 columns (1 model per row, 3 models stacked vertically)
 OUT_ROWS = 3
 OUT_COLS = 6
 PANELS_PER_MODEL = 6
+
+
+def crop_tight_text(img, x1, y1, x2, y2, pad=4):
+    """Crops a region and trims surrounding white space tightly around dark text pixels."""
+    region = img.crop((x1, y1, x2, y2))
+    bbox = region.convert("L").point(lambda p: 255 if p < 200 else 0).getbbox()
+    if not bbox:
+        return None
+    bx0, by0, bx1, by1 = bbox
+    return region.crop((
+        max(0, bx0 - pad),
+        max(0, by0 - pad),
+        min(region.width, bx1 + pad),
+        min(region.height, by1 + pad),
+    ))
 
 
 def find_map_box_y(gray_img, x_left, x_right, y_start, y_end):
@@ -60,8 +73,8 @@ def find_map_box_y(gray_img, x_left, x_right, y_start, y_end):
 def find_legend_bbox_y(gray_img, x_left, x_right, y_start, y_end):
     """Finds the exact top and bottom Y coordinates of non-white legend pixels."""
     col_w = x_right - x_left
-    scan_x1 = x_left + int(col_w * 0.08)
-    scan_x2 = x_left + int(col_w * 0.92)
+    scan_x1 = x_left + int(col_w * 0.06)
+    scan_x2 = x_left + int(col_w * 0.94)
 
     active_ys = []
     for y in range(max(0, y_start), min(gray_img.height, y_end)):
@@ -71,7 +84,7 @@ def find_legend_bbox_y(gray_img, x_left, x_right, y_start, y_end):
                 break
 
     if active_ys:
-        return active_ys[0], active_ys[-1] + 1
+        return active_ys[0], active_ys[-1] + 2
     return y_start, y_end
 
 
@@ -121,26 +134,16 @@ for hr in TIMESTEPS:
         with Image.open(filepath) as img:
             w, h = img.size
             gray = img.convert("L")
+            hdr_scan_h = int(h * HEADER_SCAN_RATIO)
 
-            # 1. Auto-crop the exact bounding box of the header text ("Valid: ..." + "Run Cycle: ...")
-            end_px = int(w * HEADER_END_X)
-            header_raw = img.crop((0, 0, end_px, int(h * HEADER_SCAN_RATIO)))
-            hdr_bbox = header_raw.convert("L").point(lambda p: 255 if p < 200 else 0).getbbox()
-            if hdr_bbox:
-                x0, y0, x1, y1 = hdr_bbox
-                header_full = header_raw.crop((
-                    max(0, x0 - 4),
-                    max(0, y0 - 4),
-                    min(header_raw.width, x1 + 4),
-                    min(header_raw.height, y1 + 4),
-                ))
-            else:
-                header_full = header_raw
+            # 1. Separately crop the left label ("RRFS Ensemble...") and center label ("FCST Hour ... | Valid ...")
+            hdr_left = crop_tight_text(img, 0, 0, int(w * 0.48), hdr_scan_h)
+            hdr_mid  = crop_tight_text(img, int(w * 0.48), 0, int(w * 0.88), hdr_scan_h)
 
-            # 2. Column X-bounds (slight inner margin on col1 avoids col0 colorbar label bleed)
+            # 2. Column X-bounds (+12px on col1_left prevents any col0 colorbar pixel bleed)
             panel_w = w / SRC_COLS
             col0_left, col0_right = int(0 * panel_w), int(1 * panel_w)
-            col1_left, col1_right = int(1 * panel_w) + 8, int(2 * panel_w)
+            col1_left, col1_right = int(1 * panel_w) + 12, int(2 * panel_w)
             col4_left, col4_right = int(4 * panel_w), int(5 * panel_w)
 
             # 3. Auto-detect exact top & bottom map border lines for all 6 panels
@@ -157,23 +160,23 @@ for hr in TIMESTEPS:
             p7_map_top, _          = find_map_box_y(gray, col1_left, col1_right, row2_scan_top, row2_scan_bot)
             p10_map_top, _         = find_map_box_y(gray, col4_left, col4_right, row2_scan_top, row2_scan_bot)
 
-            # 4. Standardize title clearance (tight enough not to reach up into Row 1's legend)
-            title_pad = int(h * 0.026)
-            bottom_pad = int(h * 0.068)
+            # 4. Generous bottom_pad (0.092) ensures all 4 rows of Panel 2's ptype color key fit unclipped
+            title_pad = int(h * 0.025)
+            bottom_pad = int(h * 0.092)
             map_h = p1_map_bot - p1_map_top
             target_panel_h = title_pad + map_h + bottom_pad
 
-            # --- Build Panel 2 (MBG Ptypes and MSLP) stopping BEFORE Panel 7's title ---
+            # --- Build Panel 2 (MBG Ptypes and MSLP) capturing all color key rows above Panel 7's title ---
             p2_top_crop = max(0, p2_map_top - title_pad)
             p2_map_part = img.crop((col1_left, p2_top_crop, col1_right, p2_map_bot + 2))
 
-            leg_scan_end = max(p2_map_bot + 10, p7_map_top - title_pad - 4)
+            leg_scan_end = max(p2_map_bot + 10, p7_map_top - title_pad - 2)
             leg_y1, leg_y2 = find_legend_bbox_y(
-                gray, col1_left, col1_right, p2_map_bot + 4, leg_scan_end
+                gray, col1_left, col1_right, p2_map_bot + 3, leg_scan_end
             )
             p2_leg_part = img.crop((col1_left, leg_y1, col1_right, leg_y2))
 
-            avail_leg_h = target_panel_h - p2_map_part.height - 6
+            avail_leg_h = target_panel_h - p2_map_part.height - 4
             if avail_leg_h > 0 and p2_leg_part.height > avail_leg_h:
                 ratio = avail_leg_h / p2_leg_part.height
                 new_w = max(1, int(p2_leg_part.width * ratio))
@@ -195,20 +198,21 @@ for hr in TIMESTEPS:
             ordered_panels = [p2, p5, p10, p6, p7, p1]
             panels_w = sum(p.width for p in ordered_panels)
 
-            # Scale header proportionally, capping height at 64px so it fits cleanly inside the 72px bar
-            target_header_w = int(panels_w * HEADER_SCALE)
-            scale = min(target_header_w / max(1, header_full.width), 64 / max(1, header_full.height))
-            header_resized = header_full.resize(
-                (max(1, int(header_full.width * scale)), max(1, int(header_full.height * scale))),
-                Image.Resampling.LANCZOS,
-            )
-
-            # Ensure at least 72px height so the top-right timestamp fits without clipping
-            row_header_h = max(header_resized.height + 12, 72)
+            # Larger, sharper header text (76px tall inside a 104px header bar)
+            target_text_h = 76
+            row_header_h = 104
 
             block = Image.new("RGB", (panels_w, row_header_h + target_panel_h), (255, 255, 255))
-            header_y = max(2, (row_header_h - header_resized.height) // 2)
-            block.paste(header_resized, (12, header_y))
+            cursor_x = 20
+
+            for part in (hdr_left, hdr_mid):
+                if part is not None and part.height > 0:
+                    scale = target_text_h / part.height
+                    new_w = max(1, int(part.width * scale))
+                    part_resized = part.resize((new_w, target_text_h), Image.Resampling.LANCZOS)
+                    paste_y = (row_header_h - target_text_h) // 2
+                    block.paste(part_resized, (cursor_x, paste_y))
+                    cursor_x += new_w + 56
 
             curr_x = 0
             for p in ordered_panels:
@@ -269,7 +273,7 @@ for hr in TIMESTEPS:
 
     # Draw top-right timestamp aligned to the first row's header height
     canvas_draw = ImageDraw.Draw(final_img)
-    stamp_font_size = max(54, int(canvas_w * 0.012))
+    stamp_font_size = max(64, int(canvas_w * 0.014))
     stamp_font = load_stamp_font(stamp_font_size)
 
     bbox = canvas_draw.textbbox((0, 0), CREATED_STAMP, font=stamp_font)
