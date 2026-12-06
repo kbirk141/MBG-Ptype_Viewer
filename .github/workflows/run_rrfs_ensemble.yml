@@ -16,7 +16,6 @@ on:
         required: false
         default: "auto"
   schedule:
-    # Run ~2h 45m after each synoptic cycle (00Z, 06Z, 12Z, 18Z) once AWS GRIB2 files finish posting
     - cron: "43 2,8,14,20 * * *"
 
 permissions:
