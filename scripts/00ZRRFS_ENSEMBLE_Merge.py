@@ -22,7 +22,7 @@ MODELS = [
 ]
 
 # Base timesteps: 0, 1, 2, ..., 60
-TIMESTEPS = range(0, 5, 1)
+TIMESTEPS = range(0, 61, 1)
 
 # Source image proportions
 HEADER_SCAN_RATIO = 0.085  # Top region containing both the Model/Run label and FCST Hour/Valid text
