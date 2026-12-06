@@ -22,7 +22,7 @@ MODELS = [
 ]
 
 # Base timesteps: 0, 1, 2, ..., 60
-TIMESTEPS = range(0, 61, 1)
+TIMESTEPS = range(0, 11, 1)
 
 # Source image proportions
 HEADER_SCAN_RATIO = 0.065  # Generous top scan height to capture header text before auto-trimming
