@@ -21,7 +21,7 @@ MODELS = [
     {"name": "RRFS_ENS_P25",   "pattern": "RRFS_ENS_P25/rrfs/RRFS_ENS_P25_00Z_WinterPrecipAmounts/RRFS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},      
     {"name": "RRFS_ENS_MEAN",   "pattern": "RRFS_ENS_MEAN/rrfs/RRFS_ENS_MEAN_00Z_WinterPrecipAmounts/RRFS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     {"name": "RRFS_ENS_P75",   "pattern": "RRFS_ENS_P75/rrfs/RRFS_ENS_P75_00Z_WinterPrecipAmounts/RRFS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},     
-]
+    ]
 
 
 # Base timesteps: 0, 1, 2, ..., 60
