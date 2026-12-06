@@ -30,9 +30,8 @@ jobs:
           environment-name: mbg-weather
 
       - name: Run 00ZRRFS_ENSEMBLE_Merge.py
-        run: |
-          cd scripts
-          micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
+        working-directory: scripts
+        run: micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
 
       - name: Commit and push generated files
         run: |
@@ -53,10 +52,3 @@ jobs:
             sleep 3
           done
           exit 1
-
-
-
-
-
-
-
