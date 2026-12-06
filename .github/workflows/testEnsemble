@@ -2,12 +2,8 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-
-    # GFS, HRDPS, RAP  & Combined Global Panels (02:39, 08:39, 14:39, 20:39 UTC)
+    # GFS, HRDPS, RAP & Combined Global Panels (02:59, 08:59, 14:59, 20:59 UTC)
     - cron: '59 2,8,14,20 * * *'
-
-
-    
   workflow_dispatch:
 
 permissions:
@@ -36,25 +32,23 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-
-
-
       - name: Run Merged & Push
-   #     if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           HOUR=$(date -u +%H)
           cd scripts
           if [[ "$HOUR" == "02" || "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
             micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
-
           else
+            # Update this filename if the afternoon/evening run uses a different script (e.g., 12Z)
             micromamba run -n mbg-weather python 00ZRRFS_ENSEMBLE_Merge.py
           fi
           cd ..
+
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update Combined Meso PNGs"
           fi
+
           git checkout -- .
           for i in 1 2 3 4 5; do
             git rebase --abort 2>/dev/null || true
