@@ -109,6 +109,13 @@ RRFS_ENSEMBLE_MEMBERS = {
 
 RRFS_ENS_AGG_MODELS = ("RRFS", "RRFS_ENS_MEAN", "RRFS_ENS_P25", "RRFS_ENS_P50", "RRFS_ENS_P75")
 
+PTYPE_MASK_KEYS = (
+    "FZRAType", "PLType", "SNType", "RAType",
+    "FZRAPLMixType", "SNFZRAPLMixType", "SNPLMixType", "SNFZRAMixType",
+    "RASNMixType", "RASNPLMixType", "RAPLMixType",
+    "RAFZRAMixType", "RASNFZRAMixType", "RAPLFZRAMixType", "RASNPLFZRAMixType",
+)
+
 
 def _parse_rrfs_member(model_upper):
     """Returns (is_rrfs, herbie_member_int) for deterministic RRFS, RRFS_MEM01..05, and RRFS_ENS_* outputs."""
@@ -558,6 +565,47 @@ def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW):
     }
 
 
+def compute_modal_ptype_layers(member_fields_list):
+    """
+    Finds the most frequent (modal) dominant/mixed P-type category across ensemble
+    members at each grid cell, assigning the mean intensity of the members that
+    predicted that winning category (and 0 everywhere else).
+    """
+    ref = member_fields_list[0]
+
+    # Shape: (n_cats, n_mem, y, x)
+    cat_stack = np.stack(
+        [
+            np.stack([np.nan_to_num(m[k].values) for m in member_fields_list], axis=0)
+            for k in PTYPE_MASK_KEYS
+        ],
+        axis=0,
+    )
+
+    active = cat_stack > 0.0
+    counts = np.sum(active, axis=1)  # (n_cats, y, x)
+
+    intensity_sum = np.sum(np.where(active, cat_stack, 0.0), axis=1)
+    mean_active_intensity = np.divide(
+        intensity_sum,
+        counts,
+        out=np.zeros_like(intensity_sum, dtype=np.float32),
+        where=counts > 0,
+    )
+
+    # Ties break toward earlier keys in PTYPE_MASK_KEYS (prioritizing FZRA -> PL -> SN -> RA)
+    winning_cat_idx = np.argmax(counts, axis=0)  # (y, x)
+    any_precip = np.max(counts, axis=0) > 0
+
+    modal_masks = {}
+    for c_idx, key in enumerate(PTYPE_MASK_KEYS):
+        win_mask = (winning_cat_idx == c_idx) & any_precip
+        out_arr = np.where(win_mask, mean_active_intensity[c_idx], 0.0)
+        modal_masks[key] = xr.DataArray(out_arr, coords=ref[key].coords, dims=ref[key].dims)
+
+    return modal_masks
+
+
 def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multiplier12, TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior):
     """Computes thermodynamics, P-type potentials, dominant P-types, and step/total amounts for one model/member."""
     model_upper = Model.upper()
@@ -909,8 +957,8 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
     """
     Computes:
     1. 'RRFS_ENS_MEAN': Ensemble mean of PotSN, PotPL, PotFZRA, PotRA, ProbIcePresent, and
-       Snow/Ice/Rain/PL amounts, deriving dominant P-types directly from those averaged
-       PotRA/PotSN/PotFZRA/PotPL fields.
+       Snow/Ice/Rain/PL amounts, deriving dominant P-types via modal (majority-vote)
+       consensus across members.
     2. 'RRFS_ENS_P25', 'RRFS_ENS_P50', 'RRFS_ENS_P75': 25th, 50th, and 75th percentiles
        across the ensemble members for each P-type potential, dominant/mixed P-type masks,
        SLP, Snow and Ice amounts/totals, ProbIce present, and Melting & Refreezing energies.
@@ -939,9 +987,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
     mean_tw_SFC = _mean_da("tw_SFC")
     mean_SLP = _mean_da("SLP")
 
-    ens_mean_ptype_masks = compute_dominant_ptype_layers(
-        mean_ProbSN, mean_ProbRA, mean_ProbFZRA, mean_ProbPL, mean_TPTimeNOW
-    )
+    ens_modal_ptype_masks = compute_modal_ptype_layers(member_fields_list)
 
     outputs = {
         "RRFS_ENS_MEAN": {
@@ -965,7 +1011,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "longitude": ref["longitude"],
             "latitude": ref["latitude"],
             "title_label": f"RRFS Ensemble Mean ({n_mem} Members)",
-            **ens_mean_ptype_masks,
+            **ens_modal_ptype_masks,
         }
     }
 
@@ -974,7 +1020,6 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
         "ProbPL",
         "ProbFZRA",
         "ProbRA",
-        "TPTimeNOW",
         "SLP",
         "SN_amounts",
         "SN_AmountTotal",
@@ -996,7 +1041,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             pct_grids["ProbRA"][p],
             pct_grids["ProbFZRA"][p],
             pct_grids["ProbPL"][p],
-            pct_grids["TPTimeNOW"][p],
+            mean_TPTimeNOW,
         )
         outputs[model_tag] = {
             "totalEnergyFull": pct_grids["totalEnergyFull"][p],
@@ -1007,7 +1052,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "ProbFZRA": pct_grids["ProbFZRA"][p],
             "ProbSN": pct_grids["ProbSN"][p],
             "ProbPL": pct_grids["ProbPL"][p],
-            "TPTimeNOW": pct_grids["TPTimeNOW"][p],
+            "TPTimeNOW": mean_TPTimeNOW,
             "RA_amounts": pct_grids["RA_amounts"][p],
             "SN_amounts": pct_grids["SN_amounts"][p],
             "SN_AmountTotal": pct_grids["SN_AmountTotal"][p],
