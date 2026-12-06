@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
-OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_Global_Combined")
+OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_RRFS_Ensemble_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 now_utc = datetime.now(timezone.utc)
@@ -245,6 +245,6 @@ for hr in TIMESTEPS:
     stamp_y = max(4, (total_header_h - text_h) // 2)
     canvas_draw.text((stamp_x, stamp_y), CREATED_STAMP, fill=(0, 0, 0), font=stamp_font)
 
-    out_path = os.path.join(OUTPUT_DIR, f"00Z_Global_Energy_FCSTHour_{hr}.png")
+    out_path = os.path.join(OUTPUT_DIR, f"00Z_RRFS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
