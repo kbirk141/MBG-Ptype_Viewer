@@ -2426,13 +2426,23 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if model_upper == "ECMWF_ENSEMBLE":
+        ecmwf_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_ecmwf_ensemble_pipeline(
-            num_fcst_periods=num_periods,
+            num_fcst_periods=ecmwf_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
             prefetch_hours=2,
         )
-        sys.exit(0)
+        sys.exit(0)    
+
+   # if model_upper == "ECMWF_ENSEMBLE":
+    #    run_ecmwf_ensemble_pipeline(
+     #       num_fcst_periods=num_periods,
+      #      plot_individual_members=plot_members,
+       #     percentiles=(25, 50, 75),
+        #    prefetch_hours=2,
+       # )
+       # sys.exit(0)
 
     is_rrfs, rrfs_member = _parse_rrfs_member(model_upper)
 
