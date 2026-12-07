@@ -89,7 +89,8 @@ a:link, a:visited {
   <button class="tablinks" onclick="openCity(event, 'ECMWF Plan View')">ECMWF View</button>
   <button class="tablinks" onclick="openCity(event, 'GLOBALS Plan View')">ALL GLOBALS View</button>
   <button class="tablinks" onclick="openCity(event, 'MESOS Plan View')">ALL MESOS View</button>
-  <button class="tablinks" onclick="openCity(event, 'RRES Ensembles Plan View')">RRES Ensembles View</button>	
+  <button class="tablinks" onclick="openCity(event, 'REFS Ensembles')">RRES Ensembles</button>	
+  <button class="tablinks" onclick="openCity(event, 'RRES Mean POWTs')">RRES Mean POWTs</button>
 </div>
 <div id="ORD" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
 
@@ -1131,7 +1132,7 @@ a:link, a:visited {
 </div>
 </div>
 
-<div id="RRES Ensembles Plan View" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
+<div id="RRES Ensembles" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
 
 	
 
@@ -1139,11 +1140,24 @@ a:link, a:visited {
 	</div>
 
 		<div style="position:relative; transform:translate(0%, 0%); overflow:hidden; height:100%">
-			<iframe src="./RRES_Ensemble_Bourgouin_Viewer.html" width=100% height=100% scrolling="yes" display="inline-block" overflow="hidden" style="border:none; position:relative; transform:translate(0%, 0%)"></iframe>
+			<iframe src="./REFS_Ensemble_Bourgouin_Viewer.html" width=100% height=100% scrolling="yes" display="inline-block" overflow="hidden" style="border:none; position:relative; transform:translate(0%, 0%)"></iframe>
+
+</div>
+</div>  
+
+	
+<div id="RRES Mean POWTs" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
+
+	
+
+	<div style="position:relative; display:inline-block; transform:translate(870%, -20%); overflow:hidden; z-index:2">
+	</div>
+
+		<div style="position:relative; transform:translate(0%, 0%); overflow:hidden; height:100%">
+			<iframe src="./REFS_Mean_POWTs_Bourgouin_Viewer.html" width=100% height=100% scrolling="yes" display="inline-block" overflow="hidden" style="border:none; position:relative; transform:translate(0%, 0%)"></iframe>
 
 </div>
 </div>
-
 
 
 <script>
