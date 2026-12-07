@@ -14,7 +14,7 @@ class MBG_Ptypes:
             ProbRASurfacewarm,
             (-2.1 * ne_mag) + 458.0 + (0.2 * PETotalAloftWB),
         )
-        ProbRA = ProbRA.clip(min=0.0, max=100.0)
+        ProbRA = np.clip(ProbRA, 0.0, 100.0)
         ProbRA = xr.where(PETotal < 5.0, 0.2 * PETotal * ProbRA, ProbRA)
 
         ProbRA = xr.where((PETotalAloftWB > 0) & (T > 273.15), 100.0, ProbRA)
@@ -26,7 +26,7 @@ class MBG_Ptypes:
         ProbRA = ProbRA + adjustment
 
         ProbRA = xr.where(T <= 273.15, 0.0, ProbRA)
-        ProbRA = ProbRA.clip(min=0.0, max=100.0)
+        ProbRA = np.clip(ProbRA, 0.0, 100.0)
 
         return xr.where(TP >= 0.001, ProbRA, 0.0)
 
@@ -44,7 +44,7 @@ class MBG_Ptypes:
         ne_mag = -NETotalWB
 
         ProbFZRA = (-2.1 * ne_mag) + 458.0 + (0.2 * PETotalAloftWB)
-        ProbFZRA = ProbFZRA.clip(min=0.0, max=100.0)
+        ProbFZRA = np.clip(ProbFZRA, 0.0, 100.0)
 
         ProbFZRA = xr.where(PETotalAloftWB < 5.0, 0.2 * PETotalAloftWB * ProbFZRA, ProbFZRA)
         ProbFZRA = xr.where((PETotalAloftWB <= 1.0) & (SFCTW < 274.82), 0.0, ProbFZRA)
@@ -55,7 +55,7 @@ class MBG_Ptypes:
         ProbFZRA = xr.where(SFCTW > 273.15, 0.0, ProbFZRA)
         ProbFZRA = xr.where((SFCTW <= 273.15) & (T > 273.15), ProbFZRA / 2.0, ProbFZRA)
         ProbFZRA = xr.where(T >= 274.81, 0.0, ProbFZRA)
-        ProbFZRA = ProbFZRA.clip(min=0.0, max=100.0)
+        ProbFZRA = np.clip(ProbFZRA, 0.0, 100.0)
 
         return xr.where(TP > 0.001, ProbFZRA, 0.0)
 
@@ -69,7 +69,7 @@ class MBG_Ptypes:
         ILRtw = (-0.0071 * (Twc ** 3)) - (0.1039 * (Twc ** 2)) - (0.3981 * Twc) + 0.5545
 
         # Precipitation rate factor (guarded against 0 ** negative power)
-        safe_TP = TP.clip(min=1e-6)
+        safe_TP = np.clip(TP, 1e-6, None)
         ILRP = xr.where(TP > 0.001, 0.1395 * (safe_TP ** -0.541), 0.0)
 
         ILR = (0.79 * ILRP) + (0.20 * ILRtw) + (0.01 * ILRv)
@@ -79,7 +79,7 @@ class MBG_Ptypes:
 
         ILR = xr.where(mask1, (0.70 * ILRP) + (0.29 * ILRtw) + (0.01 * ILRv), ILR)
         ILR = xr.where(mask2, (0.73 * ILRP) + (0.01 * ILRtw) + (0.26 * ILRv), ILR)
-        ILR = xr.where(ILRtw <= 0.0, 0.0, ILR).clip(max=3.0)
+        ILR = np.clip(xr.where(ILRtw <= 0.0, 0.0, ILR), None, 3.0)
 
         TP_valid = xr.where(TP < 0.005, 0.0, TP)
         Ice = ILR * TP_valid
@@ -94,8 +94,8 @@ class MBG_Ptypes:
 
     @staticmethod
     def executeProbSN(PETotal, PETotalAloftWB, ProbICE, TP, SFCTW):
-        ProbSN = (1540.0 * np.exp(-0.29 * PETotal)).clip(min=0.0, max=100.0)
-        ProbSN = ((ProbICE / 100.0) * ProbSN).clip(min=0.0, max=100.0)
+        ProbSN = np.clip(1540.0 * np.exp(-0.29 * PETotal), 0.0, 100.0)
+        ProbSN = np.clip((ProbICE / 100.0) * ProbSN, 0.0, 100.0)
 
         ProbSN = xr.where((PETotalAloftWB > 0) & (SFCTW > 273.15), ProbSN * 0.5, ProbSN)
         ProbSN = xr.where(SFCTW > 274.82, 0.0, ProbSN)
@@ -129,8 +129,8 @@ class MBG_Ptypes:
         ne_mag = -NETotalWB
 
         ProbPL = (2.3 * ne_mag) - (42.0 * np.log(PETotalAloftWB + 1.0)) + 3.0
-        ProbPL = xr.where(PETotalAloftWB < 0.01, 0.0, ProbPL).clip(min=0.0, max=100.0)
-        ProbPL = ((ProbICE / 100.0) * ProbPL).clip(min=0.0, max=100.0)
+        ProbPL = np.clip(xr.where(PETotalAloftWB < 0.01, 0.0, ProbPL), 0.0, 100.0)
+        ProbPL = np.clip((ProbICE / 100.0) * ProbPL, 0.0, 100.0)
 
         return xr.where(TP > 0.005, ProbPL, 0.0)
 
@@ -151,12 +151,10 @@ class MBG_Ptypes:
 
     @staticmethod
     def _dominant_mix(included, excluded, TP):
-        mask = xr.full_like(TP, True, dtype=bool)
-
-        has_prob = xr.zeros_like(TP, dtype=bool)
-        for p in included:
+        has_prob = included[0] > 0
+        for p in included[1:]:
             has_prob = has_prob | (p > 0)
-        mask = mask & has_prob
+        mask = has_prob
 
         for i in range(len(included)):
             for j in range(len(included)):
