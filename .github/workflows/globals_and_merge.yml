@@ -2,7 +2,7 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-    # GFS, HRDPS (& GEM on 00Z/12Z) - shifted to :59 past 02,08,14,20 UTC 
+    # GFS, HRDPS (& GEM on 00Z/12Z) - shifted to :59 past 02,08,14,20 UTC
     - cron: '59 2,8,14,20 * * *'
     # RAP & Combined Global/Meso Panels
     - cron: '19 3,9,15,21 * * *'
@@ -29,15 +29,16 @@ jobs:
           environment-file: environment.yml
           environment-name: mbg-weather
 
-      - name: Configure Git & Helper Functions
+      - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. HRDPS (03:40, 09:40, 15:40, 21:40 UTC)
+      # 1. HRDPS (02:59, 08:59, 14:59, 20:59 UTC)
       - name: Run HRDPS & Push
         if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
+          set -e
           (cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
@@ -52,10 +53,11 @@ jobs:
             exit 1
           fi
 
-      # 2. GFS (03:40, 09:40, 15:40, 21:40 UTC)
+      # 2. GFS (02:59, 08:59, 14:59, 20:59 UTC)
       - name: Run GFS & Push
         if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
+          set -e
           (cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
@@ -70,12 +72,13 @@ jobs:
             exit 1
           fi
 
-      # 3. GEM (02:59, 14:59 UTC — 00Z and 12Z cycles)
+      # 3. GEM (02:59, 14:59 UTC — handles both on-time 02/14Z and delayed 03-04/15-16Z starts)
       - name: Run GEM & Push
         if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
         run: |
+          set -e
           HOUR=$(date -u +%H)
-          if [[ "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "15" || "$HOUR" == "16" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "$HOUR" =~ ^(02|03|04|14|15|16)$ || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             (cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py)
             micromamba run -n mbg-weather python scripts/stamp_images.py
             git add public/PlanViewFiles/
@@ -95,6 +98,7 @@ jobs:
       - name: Run RAP & Push
         if: github.event.schedule == '19 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
+          set -e
           (cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
@@ -112,6 +116,7 @@ jobs:
       # 5. Combined Global Panels
       - name: Run GlobalsMerged & Push
         run: |
+          set -e
           HOUR=$(date -u +%H)
           (
             cd scripts
@@ -140,6 +145,7 @@ jobs:
       # 6. Combined Meso Panels
       - name: Run MesosMerged & Push
         run: |
+          set -e
           HOUR=$(date -u +%H)
           (
             cd scripts
