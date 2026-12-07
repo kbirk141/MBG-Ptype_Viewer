@@ -1283,8 +1283,10 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
             ("RH", lvl_str, fcst_period),
         ])
 
-    save_dir = './HRDPS/'
-    os.makedirs(save_dir, exist_ok=True)
+    save_dir = f'./HRDPS/f{fcst_period:03d}/'
+    os.makedirs(save_dir, exist_ok=True)   
+ #   save_dir = './HRDPS/'
+  #  os.makedirs(save_dir, exist_ok=True)
     d_str, cyc = date_for_filename.split("_")
     base_url = os.environ.get("HRDPS_BASE_URL", f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}")
 
