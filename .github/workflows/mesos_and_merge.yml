@@ -2,16 +2,12 @@ name: Meso Models & Combined Panels
 
 on:
   schedule:
-    # HRRR, RRFS and ECMWF runs (00:39, 06:39, 12:39, 18:39 UTC)
+    # HRRR, RRFS, and latest available ECMWF cycle (00:59, 06:59, 12:59, 18:59 UTC)
     - cron: '59 0,6,12,18 * * *'
-#    # RRFS runs (01:53, 07:53, 13:53, 19:53 UTC - shifted off :59 top-of-hour burst)
-#    - cron: '53 1,7,13,19 * * *'
-#    # RAP & Combined Meso Panels (03:39, 09:39, 15:39, 21:39 UTC - after 03/09/15/21Z RAP ingests)
-#    - cron: '39 3,9,15,21 * * *'
   workflow_dispatch:
     inputs:
       job:
-        description: 'Target model (all, hrrr, rrfs, rap, merged)'
+        description: 'Target model (all, ecmwf, hrrr, rrfs, merged)'
         required: false
         default: 'all'
 
@@ -43,140 +39,123 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      # 1. ECMWF (00:39, 06:29, 12:29, 18:29 UTC)
+      # 1. ECMWF (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run ECMWF & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         run: |
-          cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py && cd ..
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update ECMWF plan-view PNGs"
+            git checkout -- .
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected due to concurrent update; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
           fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1                 
 
-      # 2. HRRR (00:39, 06:39, 12:39, 18:39 UTC)
+      # 2. HRRR (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run HRRR & Push
         if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         run: |
-          cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py && cd ..
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update HRRR plan-view PNGs"
+            git checkout -- .
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected due to concurrent update; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
           fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1
 
-      # 3. RRFS (00:39, 06:39, 12:39, 18:39 UTC)
+      # 3. RRFS (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run RRFS & Push
         if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
-          cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py && cd ..
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update RRFS plan-view PNGs"
+            git checkout -- .
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected due to concurrent update; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
           fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1
-   
 
-#      # 3. RAP (03:39, 09:39, 15:39, 21:39 UTC)
-#      - name: Run RAP & Push
-#        if: github.event.schedule == '39 3,9,15,21 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rap'))
-#        run: |
-#          cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py && cd ..
-#          git add public/PlanViewFiles/
-#          if ! git diff --staged --quiet; then
-#            git commit -m "Update RAP plan-view PNGs"
-#          fi
-#          git checkout -- .
-#          for i in 1 2 3 4 5; do
-#            git rebase --abort 2>/dev/null || true
-#            git pull --rebase -X theirs origin main && git push && exit 0
-#            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-#            git rebase --abort 2>/dev/null || true
-#            sleep 3
-#          done
-#          exit 1
-
-      # 4. Combined Meso Panels (00:39, 06:39, 12:39, 18:39 UTC)
+      # 4. Combined Meso Panels
       - name: Run MesosMerged & Push
-     #   if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
+          set -e
           HOUR=$(date -u +%H)
-          cd scripts
-          if [[ "$HOUR" == "02" || "$HOUR" == "03" || "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" ]]; then
-            micromamba run -n mbg-weather python 00ZMesosMerged.py
-          elif [[ "$HOUR" == "08" || "$HOUR" == "09" || "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" ]]; then
-            micromamba run -n mbg-weather python 06ZMesosMerged.py
-          elif [[ "$HOUR" == "14" || "$HOUR" == "15" || "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" ]]; then
-            micromamba run -n mbg-weather python 12ZMesosMerged.py
-          else
-            micromamba run -n mbg-weather python 18ZMesosMerged.py
-          fi
-          cd ..
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(02|03|04|05|06|07)$ ]]; then
+              micromamba run -n mbg-weather python 00ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(08|09|10|11|12|13)$ ]]; then
+              micromamba run -n mbg-weather python 06ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(14|15|16|17|18|19)$ ]]; then
+              micromamba run -n mbg-weather python 12ZMesosMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZMesosMerged.py
+            fi
+          )
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update Combined Meso PNGs"
+            git checkout -- .
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected due to concurrent update; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
           fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1
 
-        # 5. Combined Global Panels (runs on all schedules + manual dispatch)
+      # 5. Combined Global Panels
       - name: Run GlobalsMerged & Push
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
+          set -e
           HOUR=$(date -u +%H)
-          cd scripts
-          if [[ "$HOUR" == "04" || "$HOUR" == "05" || "$HOUR" == "06" || "$HOUR" == "07" || "$HOUR" == "08" || "$HOUR" == "09" ]]; then
-            micromamba run -n mbg-weather python 00ZGlobalsMerged.py
-          elif [[ "$HOUR" == "10" || "$HOUR" == "11" || "$HOUR" == "12" || "$HOUR" == "13" || "$HOUR" == "14" || "$HOUR" == "15" ]]; then
-            micromamba run -n mbg-weather python 06ZGlobalsMerged.py
-          elif [[ "$HOUR" == "16" || "$HOUR" == "17" || "$HOUR" == "18" || "$HOUR" == "19" || "$HOUR" == "20" || "$HOUR" == "21" ]]; then
-            micromamba run -n mbg-weather python 12ZGlobalsMerged.py
-          else
-            micromamba run -n mbg-weather python 18ZGlobalsMerged.py
-          fi
-          cd ..
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(04|05|06|07|08|09)$ ]]; then
+              micromamba run -n mbg-weather python 00ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(10|11|12|13|14|15)$ ]]; then
+              micromamba run -n mbg-weather python 06ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(16|17|18|19|20|21)$ ]]; then
+              micromamba run -n mbg-weather python 12ZGlobalsMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZGlobalsMerged.py
+            fi
+          )
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update Combined Global PNGs"
+            git checkout -- .
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected due to concurrent update; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
           fi
-          git checkout -- .
-          for i in 1 2 3 4 5; do
-            git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
-            git rebase --abort 2>/dev/null || true
-            sleep 3
-          done
-          exit 1        
