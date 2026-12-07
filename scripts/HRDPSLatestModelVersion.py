@@ -1262,6 +1262,7 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
     # Diagnostic 2m/10m fields start at PT001H on MSC Datamart (not published in /000/)
     diag_hr = 1 if fcst_period == 0 else fcst_period
 
+    # HRDPS uses WMO abbreviations (TMP, RH, PRMSL, PRES, UGRD, VGRD, HGT, APCP) and ISBL_XXXX
     requests_list = [
         ("TMP", "AGL-2m", diag_hr), ("RH", "AGL-2m", diag_hr),
         ("PRMSL", "MSL", fcst_period), ("PRES", "Sfc", fcst_period),
@@ -1293,6 +1294,7 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
 
     download_tasks = []
     for var_name, lvl_name, step_hr in requests_list:
+        # Match MSC_HRDPS_ (excluding MSC_HRDPS-WEonG_)
         pattern = rf'href="(?:\./)?([^"]*MSC_HRDPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
         match = re.search(pattern, dir_html_cache[step_hr])
         if match:
@@ -1481,7 +1483,6 @@ if __name__ == "__main__":
                 for cyc in cycles:
                     candidate_runs.append((d_str, cyc))
 
-            # Check hour 028 (or 001) because 2m/10m diagnostic files do not exist in /000/
             check_hr = "028" if model_upper == "HRDPS" else "003"
 
             for d_str, cyc in candidate_runs:
@@ -1501,6 +1502,7 @@ if __name__ == "__main__":
                         break
                 except Exception:
                     continue
+
 
             if model_run_date is None:
                 raise RuntimeError(f"No active {model_upper} run found on MSC Datamart.")
