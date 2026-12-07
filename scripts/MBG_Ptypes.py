@@ -215,259 +215,146 @@ class MBG_Ptypes:
 
 
 
-       def executeSNAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP, SFCTW):#, BGEnergyRatio):
-    
-            NonProbSNSum = ProbRA + ProbFZRA + ProbPL
 
-            AllProb = xr.where(ProbSN + ProbRA + ProbFZRA + ProbPL > 0, ProbSN + ProbRA + ProbFZRA + ProbPL, 1)
-           # AllProb = NonProbSNSum + ProbSN
-  
-            ProbSN = xr.where((ProbSN > NonProbSNSum), ProbSN, xr.where((ProbSN < 50), 0, ProbSN))
-    
-            snowRatio = 10 #executeSNRatioBlend(snoRatSPCsurface, snoRatEMCSREF)
-    
-            # snowRatio = numpy.where(BGEnergyRatio > 10, snowRatio/(BGEnergyRatio/10), snowRatio)
-     
-            #   snoRatEMCSREF = numpy.where(SFCTemp > 273.15, snoRatEMCSREF/2, snoRatEMCSREF)     
-   
-            SNAmount = xr.where((ProbSN>0), (ProbSN/AllProb) * TP * snowRatio, 0)
-    
-            # SNAmount = ProbSN * TP * snowRatio    
-    
-            SNAmount = xr.where(SFCTW > 273.15, SNAmount/2, SNAmount)
-            SNAmount = xr.where(SFCTW > 273.65, SNAmount/4, SNAmount)
-            SNAmount = xr.where(SFCTW > 274.5, 0, SNAmount)
-
-            return SNAmount
-
-
-
+       def executeSNAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP, SFCTW):
+           NonProbSNSum = ProbRA + ProbFZRA + ProbPL
+           raw_sum = ProbSN + NonProbSNSum
+           AllProb = xr.where(raw_sum > 0, raw_sum, 1.0)
+       
+           # Zero out snow probability if it isn't the plurality and is below 50%
+           ProbSN_adj = xr.where((ProbSN > NonProbSNSum) | (ProbSN >= 50), ProbSN, 0.0)
+       
+           snowRatio = 10.0
+           SNAmount = xr.where(ProbSN_adj > 0, (ProbSN_adj / AllProb) * TP * snowRatio, 0.0)
+       
+           # Apply surface wet-bulb temperature (SFCTW) melting reductions cleanly
+           SNAmount = xr.where(SFCTW > 274.50, 0.0,
+                      xr.where(SFCTW > 273.65, SNAmount / 4.0,
+                      xr.where(SFCTW > 273.15, SNAmount / 2.0, SNAmount)))
+       
+           return SNAmount
+       
+       
        def executeProbPL(PETotalAloftWB, NETotalWB, ProbICE, TP, SFCTW):
-    
-            NETotalWB=NETotalWB*-1
-    
-            ProbPL= (2.3 * NETotalWB) - (42*np.log(PETotalAloftWB + 1)) + 3
- 
-           # ProbPL[PETotalAloftWB < 0.1] = 0
-
-            ProbPL = xr.where(PETotalAloftWB < 0.01, 0, ProbPL)
-    
-            #  ProbPL = numpy.where(SFCTW>276, 0, ProbPL)     
-    
-       #     ProbPL[ProbPL < 0] = 0       
-        #    ProbPL[ProbPL > 100] = 100
-
-            ProbPL = xr.where(ProbPL>100, 100, ProbPL)
-            ProbPL = xr.where(ProbPL<0, 0, ProbPL)
+           # Convert negative energy to positive magnitude
+           ne_mag = -NETotalWB
        
-            #ProbICEmax = numpy.where(ProbICE > BGProbIce3hr, ProbICE, BGProbIce3hr)
-    
-            #ProbPL = (ProbICEmax/100)* ProbPL     
-            ProbPL = (ProbICE/100)* ProbPL
-
-          #  ProbPL[ProbPL < 0] = 0       
-           # ProbPL[ProbPL > 100] = 100
-            ProbPL = xr.where(ProbPL>100, 100, ProbPL)
-            ProbPL = xr.where(ProbPL<0, 0, ProbPL)
-    
-            ProbPL = xr.where(TP>0.001, ProbPL, 0)  
-   
-            return ProbPL  
-
-
-
+           ProbPL = (2.3 * ne_mag) - (42.0 * np.log(PETotalAloftWB + 1.0)) + 3.0
+           ProbPL = xr.where(PETotalAloftWB < 0.01, 0.0, ProbPL)
+           ProbPL = ProbPL.clip(min=0.0, max=100.0)
+       
+           # Scale by probability of ice crystals aloft
+           ProbPL = ((ProbICE / 100.0) * ProbPL).clip(min=0.0, max=100.0)
+       
+           return xr.where(TP > 0.005, ProbPL, 0.0)
+       
+       
        def executePLAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-    
-            ProbPL = xr.where(ProbPL < 1, 0, ProbPL)
-
-            AllProb = xr.where(ProbSN + ProbRA + ProbFZRA + ProbPL > 0, ProbSN + ProbRA + ProbFZRA + ProbPL, 1)
-    
-            PLAmount = xr.where((ProbPL>0), (ProbPL/(AllProb)) * TP * 2, 0)
-
-            PLAmount = xr.where(PLAmount < 0.05, 0, PLAmount)
-    
-            return PLAmount 
+           ProbPL_adj = xr.where(ProbPL < 1.0, 0.0, ProbPL)
+           raw_sum = ProbSN + ProbRA + ProbFZRA + ProbPL_adj
+           AllProb = xr.where(raw_sum > 0, raw_sum, 1.0)
        
-
+           PLAmount = xr.where(ProbPL_adj > 0, (ProbPL_adj / AllProb) * TP * 2.0, 0.0)
+           return xr.where(PLAmount < 0.05, 0.0, PLAmount)
+       
+       
+       # --- Generalized Dominant & Mix Helpers ---
+       
+       def _dominant_single(target, others, TP):
+           return xr.where((target > 0) & (target >= 2.0 * sum(others)), TP, 0.0)
+       
+       
+       def _dominant_mix(included, excluded, TP):
+           """
+           Requires all 'included' p-types to be within a 2x factor of each other,
+           and at least 1.5x greater than every 'excluded' p-type.
+           """
+           mask = xr.full_like(TP, True, dtype=bool)
+       
+           # Ensure at least one included p-type has non-zero probability
+           has_prob = xr.zeros_like(TP, dtype=bool)
+           for p in included:
+               has_prob = has_prob | (p > 0)
+           mask = mask & has_prob
+       
+           # Pairwise balance check among included types
+           for i in range(len(included)):
+               for j in range(len(included)):
+                   if i != j:
+                       mask = mask & (included[i] <= 2.0 * included[j])
+       
+           # Dominance check over excluded types
+           for inc in included:
+               for exc in excluded:
+                   mask = mask & (inc >= 1.5 * exc)
+       
+           return xr.where(mask, TP, 0.0)
+       
+       
+       # --- Single Dominant P-Types ---
+       
        def executeDominantRAPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-
-            NonProbRASum = ProbSN + ProbFZRA + ProbPL
-            #NonProbSNSum = ProbRA + ProbFZRA + ProbPL
-            #NonProbFZRASum = ProbSN + ProbRA + ProbPL
-            #NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-
-            RAmax = xr.where(ProbRA >= 2*NonProbRASum, TP, 0)
-            #SNmax = np.where(ProbSN > NonProbSNSum, np.where(TP>0.001, 200, 0),0)
-            #FZRAmax = np.where(ProbFZRA > NonProbFZRASum, np.where(TP>0.001, 300, 0),0)
-            #PLmax = np.where(ProbPL > NonProbPLSum, np.where(TP>0.001, 400, 0),0)
-            
-            #Sum = RAmax + SNmax + FZRAmax + PLmax
-
-            #Mix = np.where(TP>0.001, np.where(Sum==0, 500, 0),0)
-
-            return RAmax
-
-
-       def executeDominantSNPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-
-            #NonProbRASum = ProbSN + ProbFZRA + ProbPL
-            NonProbSNSum = ProbRA + ProbFZRA + ProbPL
-            #NonProbFZRASum = ProbSN + ProbRA + ProbPL
-            #NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-
-            #RAmax = np.where(ProbRA > NonProbRASum, np.where(TP>0.001, 100, 0),0)
-            SNmax = xr.where(ProbSN >= 2*NonProbSNSum, TP, 0)
-            #FZRAmax = np.where(ProbFZRA > NonProbFZRASum, np.where(TP>0.001, 300, 0),0)
-            #PLmax = np.where(ProbPL > NonProbPLSum, np.where(TP>0.001, 400, 0),0)
-
-            #Sum = RAmax + SNmax + FZRAmax + PLmax
-
-            #Mix = np.where(TP>0.001, np.where(Sum==0, 500, 0),0)
-
-            return SNmax
-
-
-       def executeDominantFZRAPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-
-            #NonProbRASum = ProbSN + ProbFZRA + ProbPL
-            #NonProbSNSum = ProbRA + ProbFZRA + ProbPL
-            NonProbFZRASum = ProbSN + ProbRA + ProbPL
-            #NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-
-            #RAmax = np.where(ProbRA > NonProbRASum, np.where(TP>0.001, 100, 0),0)
-            #SNmax = np.where(ProbSN > NonProbSNSum, np.where(TP>0.001, 200, 0),0)
-            FZRAmax = xr.where(ProbFZRA >= 2*NonProbFZRASum, TP, 0)
-            #PLmax = np.where(ProbPL > NonProbPLSum, np.where(TP>0.001, 400, 0),0)
-
-            #Sum = RAmax + SNmax + FZRAmax + PLmax
-
-            #Mix = np.where(TP>0.001, np.where(Sum==0, 500, 0),0)
-
-            return FZRAmax
-
-
-       def executeDominantPLPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-
-            NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-
-            PLmax = xr.where(ProbPL >= 2*NonProbPLSum, TP, 0)
-
-            #Sum = RAmax + SNmax + FZRAmax + PLmax
-
-            #Mix = np.where(TP>0.001, np.where(Sum==0, 500, 0),0)
-
-            return PLmax
-
-       def executeDominantFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbPL<=2*ProbFZRA) & (ProbFZRA<=2*ProbPL) & (ProbPL>=1.5*ProbSN) & (ProbFZRA>=1.5*ProbSN) & (ProbPL>=1.5*ProbRA) & (ProbFZRA>=1.5*ProbRA)
-
-            #mask = (ProbPL>=50) & (ProbFZRA>=50) & (ProbSN<50) & (ProbRA<50)
-            #NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-            FZRAPLMix = xr.where(mask, TP, 0)
-
-            return FZRAPLMix
-
-       def executeDominantSNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbPL<=2*ProbSN) & (ProbSN<=2*ProbPL) & (ProbPL>=1.5*ProbFZRA) & (ProbSN>=1.5*ProbFZRA) & (ProbPL>=1.5*ProbRA) & (ProbSN>=1.5*ProbRA)            
-
-           # mask = (ProbPL>=50) & (ProbSN>=50) & (ProbFZRA<50) & (ProbRA<50)
-            SNPLMix = xr.where(mask, TP, 0)
-
-            return SNPLMix
-
-       def executeDominantSNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbFZRA<=2*ProbSN) & (ProbSN<=2*ProbFZRA) & (ProbFZRA>=1.5*ProbPL) & (ProbSN>=1.5*ProbPL) & (ProbFZRA>=1.5*ProbRA) & (ProbSN>=1.5*ProbRA) 
-        #    mask = (ProbFZRA>=50) & (ProbSN>=50) & (ProbPL<50) & (ProbRA<50)
-            SNFZRAMix = xr.where(mask, TP, 0)
-
-            return SNFZRAMix
-
-       def executeDominantSNFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbFZRA<=2*ProbSN) & (ProbFZRA<=2*ProbPL) & (ProbSN<=2*ProbFZRA)  & (ProbSN<=2*ProbPL)  & (ProbPL<=2*ProbFZRA) & (ProbPL<=2*ProbSN) & (ProbFZRA>=1.5*ProbRA) & (ProbSN>=1.5*ProbRA) & (ProbPL>=1.5*ProbRA)          
-          #  mask = (ProbRA == 0) & (ProbPL<=2.1*ProbSN) & (ProbPL<=2.1*ProbFZRA) & (ProbSN<=2.1*ProbPL) & (ProbSN<=2.1*ProbFZRA) & (ProbFZRA<=2.1*ProbPL) & (ProbFZRA<=2.1*ProbSN) 
-         #   mask = (ProbFZRA>=50) & (ProbSN>=50) & (ProbPL>=50) & (ProbRA<50)
-            SNFZRAPLMix = xr.where(mask, TP, 0)
-
-            return SNFZRAPLMix
-
-       def executeDominantRASNMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbRA<=2*ProbSN) & (ProbSN<=2*ProbRA) & (ProbRA>=1.5*ProbFZRA) & (ProbRA>=1.5*ProbPL) & (ProbSN>=1.5*ProbFZRA) & (ProbSN>=1.5*ProbPL)
-           # mask = (ProbRA>=50) & (ProbSN>=50) & (ProbFZRA<50) & (ProbPL<50)
-            RASNMix = xr.where(mask, TP, 0)
-
-            return RASNMix
-
-       def executeDominantRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbPL<=2*ProbRA) & (ProbRA<=2*ProbPL) & (ProbPL>=1.5*ProbFZRA) & (ProbRA>=1.5*ProbFZRA) & (ProbPL>=1.5*ProbSN) & (ProbRA>=1.5*ProbSN)   
-           # mask = (ProbRA>=50) & (ProbPL>=50) & (ProbFZRA<50) & (ProbRA<50)
-            RAPLMix = xr.where(mask, TP, 0)
-
-            return RAPLMix
-
-       def executeDominantRASNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbRA<=2*ProbSN) & (ProbRA<=2*ProbPL) & (ProbSN<=2*ProbRA)  & (ProbSN<=2*ProbPL)  & (ProbPL<=2*ProbRA) & (ProbPL<=2*ProbSN) & (ProbRA>=1.5*ProbFZRA) & (ProbSN>=1.5*ProbFZRA) & (ProbPL>=1.5*ProbFZRA) 
-           # mask = (ProbFZRA == 0) & (ProbPL<=2.1*ProbSN) & (ProbPL<=2.1*ProbRA) & (ProbSN<=2.1*ProbPL) & (ProbSN<=2.1*ProbRA) & (ProbRA<=2.1*ProbPL) & (ProbRA<=2.1*ProbSN) 
-           # mask = (ProbRA>=50) & (ProbSN>=50) & (ProbPL>=50) & (ProbFZRA<50)
-            RASNPLMix = xr.where(mask, TP, 0)
-
-            return RASNPLMix
-
-       def executeDominantRAFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbFZRA<=2*ProbRA) & (ProbRA<=2*ProbFZRA) & (ProbFZRA>=1.5*ProbPL) & (ProbRA>=1.5*ProbPL) & (ProbFZRA>=1.5*ProbSN) & (ProbRA>=1.5*ProbSN)   
-           # mask = (ProbRA>=50) & (ProbPL>=50) & (ProbFZRA<50) & (ProbRA<50)
-            RAFZRAMix = xr.where(mask, TP, 0)
-
-            return RAFZRAMix
-
-       def executeDominantRASNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbRA<=2*ProbSN) & (ProbRA<=2*ProbFZRA) & (ProbSN<=2*ProbRA)  & (ProbSN<=2*ProbFZRA)  & (ProbFZRA<=2*ProbRA) & (ProbFZRA<=2*ProbSN) & (ProbRA>=1.5*ProbPL) & (ProbSN>=1.5*ProbPL) & (ProbPL>=1.5*ProbPL) 
-           # mask = (ProbFZRA == 0) & (ProbPL<=2.1*ProbSN) & (ProbPL<=2.1*ProbRA) & (ProbSN<=2.1*ProbPL) & (ProbSN<=2.1*ProbRA) & (ProbRA<=2.1*ProbPL) & (ProbRA<=2.1*ProbSN) 
-           # mask = (ProbRA>=50) & (ProbSN>=50) & (ProbPL>=50) & (ProbFZRA<50)
-            RASNFZRAMix = xr.where(mask, TP, 0)
-
-            return RASNFZRAMix
-
-
-       def executeDominantRAPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbRA<=2*ProbFZRA) & (ProbRA<=2*ProbPL) & (ProbFZRA<=2*ProbRA)  & (ProbFZRA<=2*ProbPL)  & (ProbPL<=2*ProbRA) & (ProbPL<=2*ProbFZRA) & (ProbRA>=1.5*ProbSN) & (ProbFZRA>=1.5*ProbSN) & (ProbPL>=1.5*ProbSN) 
-           # mask = (ProbFZRA == 0) & (ProbPL<=2.1*ProbSN) & (ProbPL<=2.1*ProbRA) & (ProbSN<=2.1*ProbPL) & (ProbSN<=2.1*ProbRA) & (ProbRA<=2.1*ProbPL) & (ProbRA<=2.1*ProbSN) 
-           # mask = (ProbRA>=50) & (ProbSN>=50) & (ProbPL>=50) & (ProbFZRA<50)
-            RAPLFZRAMix = xr.where(mask, TP, 0)
-
-            return RAPLFZRAMix
-
-
-       def executeDominantRASNPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-            mask = (ProbRA<=2*ProbFZRA) & (ProbRA<=2*ProbPL) & (ProbRA<=2*ProbSN) & (ProbFZRA<=2*ProbRA)  & (ProbFZRA<=2*ProbPL)  & (ProbFZRA<=2*ProbSN)  & (ProbPL<=2*ProbRA) & (ProbPL<=2*ProbFZRA) & (ProbPL<=2*ProbSN) & (ProbSN<=2*ProbRA) & (ProbSN<=2*ProbFZRA) & (ProbSN<=2*ProbPL) 
-           # mask = (ProbFZRA == 0) & (ProbPL<=2.1*ProbSN) & (ProbPL<=2.1*ProbRA) & (ProbSN<=2.1*ProbPL) & (ProbSN<=2.1*ProbRA) & (ProbRA<=2.1*ProbPL) & (ProbRA<=2.1*ProbSN) 
-           # mask = (ProbRA>=50) & (ProbSN>=50) & (ProbPL>=50) & (ProbFZRA<50)
-            RASNPLFZRAMix = xr.where(mask, TP, 0)
-
-            return RASNPLFZRAMix
-
+           return _dominant_single(ProbRA, [ProbSN, ProbFZRA, ProbPL], TP)
        
-
+       def executeDominantSNPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_single(ProbSN, [ProbRA, ProbFZRA, ProbPL], TP)
+       
+       def executeDominantFZRAPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_single(ProbFZRA, [ProbSN, ProbRA, ProbPL], TP)
+       
+       def executeDominantPLPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_single(ProbPL, [ProbSN, ProbFZRA, ProbRA], TP)
+       
+       
+       # --- Two-Way Mixes ---
+       
+       def executeDominantFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbFZRA, ProbPL], [ProbSN, ProbRA], TP)
+       
+       def executeDominantSNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbSN, ProbPL], [ProbFZRA, ProbRA], TP)
+       
+       def executeDominantSNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbSN, ProbFZRA], [ProbPL, ProbRA], TP)
+       
+       def executeDominantRASNMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbSN], [ProbFZRA, ProbPL], TP)
+       
+       def executeDominantRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbPL], [ProbFZRA, ProbSN], TP)
+       
+       def executeDominantRAFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbFZRA], [ProbPL, ProbSN], TP)
+       
+       
+       # --- Three-Way Mixes ---
+       
+       def executeDominantSNFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbSN, ProbFZRA, ProbPL], [ProbRA], TP)
+       
+       def executeDominantRASNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbSN, ProbPL], [ProbFZRA], TP)
+       
+       def executeDominantRASNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbSN, ProbFZRA], [ProbPL], TP)
+       
+       def executeDominantRAPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbPL, ProbFZRA], [ProbSN], TP)
+       
+       
+       # --- Four-Way Mix & Catch-All ---
+       
+       def executeDominantRASNPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
+           return _dominant_mix([ProbRA, ProbSN, ProbFZRA, ProbPL], [], TP)
+       
        def executeDominantMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
-
-            NonProbRASum = ProbSN + ProbFZRA + ProbPL
-            NonProbSNSum = ProbRA + ProbFZRA + ProbPL
-            NonProbFZRASum = ProbSN + ProbRA + ProbPL
-            NonProbPLSum = ProbSN + ProbFZRA + ProbRA
-
-            RAmax = xr.where(ProbRA > 2*NonProbRASum, np.where(TP>0.001, 100, 0),0)
-            SNmax = xr.where(ProbSN > 2*NonProbSNSum, np.where(TP>0.001, 200, 0),0)
-            FZRAmax = xr.where(ProbFZRA > 2*NonProbFZRASum, np.where(TP>0.001, 300, 0),0)
-            PLmax = xr.where(ProbPL > 2*NonProbPLSum, np.where(TP>0.001, 400, 0),0)
-
-            Sum = RAmax + SNmax + FZRAmax + PLmax
-
-            #Mix = np.where(TP>0.001, np.where(Sum==0, 500, 0),0)
-            Mix = xr.where(Sum==0, TP, 0)
-
-            return Mix
-
-
-
+           is_single_dom = (
+               (ProbRA >= 2.0 * (ProbSN + ProbFZRA + ProbPL)) |
+               (ProbSN >= 2.0 * (ProbRA + ProbFZRA + ProbPL)) |
+               (ProbFZRA >= 2.0 * (ProbSN + ProbRA + ProbPL)) |
+               (ProbPL >= 2.0 * (ProbSN + ProbFZRA + ProbRA))
+           )
+           return xr.where(~is_single_dom, TP, 0.0)
 
 
 
