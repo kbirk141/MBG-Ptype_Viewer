@@ -1259,11 +1259,13 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for HRDPS Continental 2.5km from MSC Datamart."""
     levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
 
-    # HRDPS uses WMO abbreviations (TMP, RH, PRMSL, PRES, UGRD, VGRD, HGT, APCP) and ISBL_XXXX
+    # Diagnostic 2m/10m fields start at PT001H on MSC Datamart (not published in /000/)
+    diag_hr = 1 if fcst_period == 0 else fcst_period
+
     requests_list = [
-        ("TMP", "AGL-2m", fcst_period), ("RH", "AGL-2m", fcst_period),
+        ("TMP", "AGL-2m", diag_hr), ("RH", "AGL-2m", diag_hr),
         ("PRMSL", "MSL", fcst_period), ("PRES", "Sfc", fcst_period),
-        ("UGRD", "AGL-10m", fcst_period), ("VGRD", "AGL-10m", fcst_period),
+        ("UGRD", "AGL-10m", diag_hr), ("VGRD", "AGL-10m", diag_hr),
     ]
     with _CACHE_LOCK:
         need_orog = (_HRDPS_CACHE["orog"] is None)
@@ -1291,7 +1293,6 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
 
     download_tasks = []
     for var_name, lvl_name, step_hr in requests_list:
-        # Match MSC_HRDPS_ (excluding MSC_HRDPS-WEonG_)
         pattern = rf'href="(?:\./)?([^"]*MSC_HRDPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
         match = re.search(pattern, dir_html_cache[step_hr])
         if match:
@@ -1480,13 +1481,14 @@ if __name__ == "__main__":
                 for cyc in cycles:
                     candidate_runs.append((d_str, cyc))
 
+            # Check hour 028 (or 001) because 2m/10m diagnostic files do not exist in /000/
+            check_hr = "028" if model_upper == "HRDPS" else "003"
+
             for d_str, cyc in candidate_runs:
                 if model_upper == "HRDPS":
-                   # base_root = f"https://weather.gc.ca{cyc}/000/"
-                    base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/000/"
+                    base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/{check_hr}/"
                 else:
-                   # base_root = f"https://weather.gc.ca{cyc}/000/"
-                    base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/000/"
+                    base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/{check_hr}/"
                 try:
                     req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
                     html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
@@ -1494,7 +1496,7 @@ if __name__ == "__main__":
                         model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
                         date_for_filename = f"{d_str}_{cyc}"
                         env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
-                        os.environ[env_key] = base_root.replace("/000/", "")
+                        os.environ[env_key] = base_root.replace(f"/{check_hr}/", "")
                         os.environ["ECCC_USE_LONG_NAMES"] = "1" if "AirTemp_AGL-2m" in html else "0"
                         break
                 except Exception:
