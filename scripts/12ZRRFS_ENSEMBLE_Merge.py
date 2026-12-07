@@ -194,8 +194,8 @@ for hr in TIMESTEPS:
 
             # Header bar layout: keep model label on the left, enlarge & center FCST Hour title
             left_text_h = 76
-            fcst_text_h = 98
-            row_header_h = 124
+            fcst_text_h = 135 #98
+            row_header_h = 165 #124
 
             block = Image.new("RGB", (panels_w, row_header_h + target_panel_h), (255, 255, 255))
             left_end_x = 20
