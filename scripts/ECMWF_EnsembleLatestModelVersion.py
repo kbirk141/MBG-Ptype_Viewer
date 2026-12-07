@@ -1534,13 +1534,14 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
     levels_str = "|".join(str(lvl) for lvl in ecmwf_levels)
 
-    sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|z|10u|10v"
+    sfc_vars = "2t|2d|msl|sp|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|10u|10v"
     combined_search = f":({sfc_vars}):sfc:|:(t|gh|r):({levels_str}):pl:"
 
     save_dir = str(WORK_TMP_DIR / "ECMWF_ENS")
     os.makedirs(save_dir, exist_ok=True)
 
-    mirror_order = ["ecmwf", "google", "aws"]
+    # AWS and Google mirrors support fast parallel/range downloads without ecmwf.int throttling
+    mirror_order = ["aws", "google", "ecmwf"]
     H = None
     local_subset = None
 
@@ -1569,16 +1570,17 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
         print(f"ECMWF_ENS hour {fcst_period} not yet available on any mirror.")
         return None
 
+    # Surface geopotential ('z') is published in 'oper' (HRES) at fxx=0 on the identical 0.25-deg grid
     H_z = None
     local_z = None
     with _CACHE_LOCK:
-        need_z = (fcst_period > 0 and _ECMWF_CACHE["z"] is None)
+        need_z = (_ECMWF_CACHE["z"] is None)
     if need_z:
         for attempt in range(3):
             src = mirror_order[attempt % len(mirror_order)]
             try:
                 H_z = Herbie(
-                    model_run_date, model="ifs", product="enfo",
+                    model_run_date, model="ifs", product="oper",
                     resolution=resolution, fxx=0, priority=[src], save_dir=save_dir
                 )
                 if H_z.grib is not None:
@@ -1588,7 +1590,7 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
                 time.sleep(2 ** (attempt + 1))
 
     return ("ECMWF_ENS", H, str(local_subset), H_z, str(local_z) if local_z else None)
-
+    
 
 def _decode_ecmwf_ens_herbie(download_payload):
     """Decodes all 51 ECMWF ENS members (number=0 control, 1..50 perturbed) on the main thread."""
@@ -1598,9 +1600,9 @@ def _decode_ecmwf_ens_herbie(download_payload):
 
     ds_list = []
     try:
-        ds_list.extend(cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""}))
         if local_z and os.path.exists(local_z):
             ds_list.extend(cfgrib.open_datasets(local_z, backend_kwargs={"indexpath": ""}))
+        ds_list.extend(cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""}))
 
         var_buckets = {}
         ref_coords = {}
@@ -1650,6 +1652,9 @@ def _decode_ecmwf_ens_herbie(download_payload):
             cached_z = _ECMWF_CACHE["z"]
         if cached_z is not None:
             merged_vars["z"] = cached_z
+        else:
+            print("Warning: Surface geopotential ('z') was not found in oper fxx=0; defaulting topo to 0m.")
+            merged_vars["z"] = xr.zeros_like(merged_vars["sp"].isel(number=0))
 
         ds_final = xr.Dataset(merged_vars, coords=ref_coords)
         if "isobaricInhPa" in ds_final.dims:
