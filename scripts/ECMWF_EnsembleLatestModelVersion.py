@@ -1416,7 +1416,7 @@ def process_ecmwf_model(fcst_period, model_run_date, date_for_filename, resoluti
     save_dir = str(WORK_TMP_DIR / "ECMWF_HRES")
     os.makedirs(save_dir, exist_ok=True)
 
-    mirror_order = ["ecmwf", "google", "aws"]
+    mirror_order = ["aws", "google", "ecmwf"]
     H = None
     local_subset = None
 
@@ -1540,7 +1540,6 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     save_dir = str(WORK_TMP_DIR / "ECMWF_ENS")
     os.makedirs(save_dir, exist_ok=True)
 
-    # AWS and Google mirrors support fast parallel/range downloads without ecmwf.int throttling
     mirror_order = ["aws", "google", "ecmwf"]
     H = None
     local_subset = None
@@ -1570,27 +1569,30 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
         print(f"ECMWF_ENS hour {fcst_period} not yet available on any mirror.")
         return None
 
-    # Surface geopotential ('z') is published in 'oper' (HRES) at fxx=0 on the identical 0.25-deg grid
+    # Fetch static terrain geopotential ('z') from 'oper' fxx=0 (trying current run, then -12h run)
     H_z = None
     local_z = None
     with _CACHE_LOCK:
         need_z = (_ECMWF_CACHE["z"] is None)
     if need_z:
-        for attempt in range(3):
-            src = mirror_order[attempt % len(mirror_order)]
-            try:
-                H_z = Herbie(
-                    model_run_date, model="ifs", product="oper",
-                    resolution=resolution, fxx=0, priority=[src], save_dir=save_dir
-                )
-                if H_z.grib is not None:
-                    local_z = H_z.download(search=":z:sfc:", overwrite=True, verbose=False)
-                    break
-            except Exception:
-                time.sleep(2 ** (attempt + 1))
+        for run_dt_cand in (model_run_date, model_run_date - pd.Timedelta(hours=12)):
+            for src in mirror_order:
+                try:
+                    H_z = Herbie(
+                        run_dt_cand, model="ifs", product="oper",
+                        resolution=resolution, fxx=0, priority=[src], save_dir=save_dir
+                    )
+                    if H_z.grib is not None:
+                        local_z = H_z.download(search=":z:sfc:", overwrite=True, verbose=False)
+                        if local_z and os.path.exists(local_z):
+                            break
+                except Exception:
+                    continue
+            if local_z and os.path.exists(local_z):
+                break
 
     return ("ECMWF_ENS", H, str(local_subset), H_z, str(local_z) if local_z else None)
-    
+
 
 def _decode_ecmwf_ens_herbie(download_payload):
     """Decodes all 51 ECMWF ENS members (number=0 control, 1..50 perturbed) on the main thread."""
@@ -1628,15 +1630,22 @@ def _decode_ecmwf_ens_herbie(download_payload):
             if "isobaricInhPa" in ds_sub.dims and "isobaricInhPa" not in ref_coords:
                 ref_coords["isobaricInhPa"] = ds_sub.coords["isobaricInhPa"]
 
-            if "z" in ds_sub.data_vars:
+            # Check for surface geopotential under 'z' or 'orog'
+            topo_key = "z" if "z" in ds_sub.data_vars else ("orog" if "orog" in ds_sub.data_vars else None)
+            if topo_key is not None:
                 with _CACHE_LOCK:
                     if _ECMWF_CACHE["z"] is None:
-                        z_da = ds_sub["z"].isel(number=0) if "number" in ds_sub["z"].dims else ds_sub["z"]
+                        z_da = ds_sub[topo_key].isel(number=0) if "number" in ds_sub[topo_key].dims else ds_sub[topo_key]
+                        if topo_key == "orog":
+                            z_da = z_da * 9.80665
                         drop_z = [c for c in z_da.coords if c not in z_da.dims]
                         _ECMWF_CACHE["z"] = z_da.drop_vars(drop_z).load()
-                continue
+                if list(ds_sub.data_vars) == [topo_key]:
+                    continue
 
             for var_name, da in ds_sub.data_vars.items():
+                if var_name in ("z", "orog"):
+                    continue
                 if "number" not in da.dims:
                     da = da.assign_coords(number=0).expand_dims("number")
                 drop_c = [c for c in da.coords if c not in da.dims]
@@ -1653,7 +1662,7 @@ def _decode_ecmwf_ens_herbie(download_payload):
         if cached_z is not None:
             merged_vars["z"] = cached_z
         else:
-            print("Warning: Surface geopotential ('z') was not found in oper fxx=0; defaulting topo to 0m.")
+            print("Warning: Surface geopotential ('z') unavailable; defaulting topo to 0m.")
             merged_vars["z"] = xr.zeros_like(merged_vars["sp"].isel(number=0))
 
         ds_final = xr.Dataset(merged_vars, coords=ref_coords)
@@ -2250,11 +2259,11 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
     print(f"RRFS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_ecmwf_ensemble_pipeline(num_fcst_periods=48, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=2):
-    """Pipelined ECMWF IFS Ensemble (51 members: control + 50 perturbed) runner."""
+def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=2):
+    """Pipelined ECMWF IFS Ensemble (control + 50 perturbed members) runner."""
     print("\n=================================================================")
     print("Searching for the latest available ECMWF IFS Ensemble (enfo) run...")
-    H_latest = HerbieLatest(model="ifs", product="enfo", resolution="0p25", fxx=0, periods=12)
+    H_latest = HerbieLatest(model="ifs", product="enfo", resolution="0p25", fxx=0, periods=12, priority=["aws", "google", "ecmwf"])
     model_run_date = pd.to_datetime(H_latest.date)
     date_for_filename = model_run_date.strftime('%Y%m%d_%H')
     print(f"Latest ECMWF Ensemble run found: {model_run_date} UTC")
@@ -2269,7 +2278,7 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=48, plot_individual_members=Fal
     member_states = {}
     pct_tags = [f"ECMWF_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
-    print(f"\n--- Starting Pipelined ECMWF Ensemble Run (51 Members | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
+    print(f"\n--- Starting Pipelined ECMWF Ensemble Run (0..{max_fcst_hour}h | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     pending_plot_futures = []
@@ -2438,16 +2447,7 @@ if __name__ == "__main__":
             percentiles=(25, 50, 75),
             prefetch_hours=2,
         )
-        sys.exit(0)    
-
-   # if model_upper == "ECMWF_ENSEMBLE":
-    #    run_ecmwf_ensemble_pipeline(
-     #       num_fcst_periods=num_periods,
-      #      plot_individual_members=plot_members,
-       #     percentiles=(25, 50, 75),
-        #    prefetch_hours=2,
-       # )
-       # sys.exit(0)
+        sys.exit(0)
 
     is_rrfs, rrfs_member = _parse_rrfs_member(model_upper)
 
@@ -2541,6 +2541,7 @@ if __name__ == "__main__":
                 latest_kwargs["domain"] = h_domain
             if model_upper in ("ECMWF_HRES", "ECMWF"):
                 latest_kwargs["resolution"] = "0p25"
+                latest_kwargs["priority"] = ["aws", "google", "ecmwf"]
 
             H_latest = HerbieLatest(**latest_kwargs)
             model_run_date = pd.to_datetime(H_latest.date)
@@ -2607,7 +2608,7 @@ if __name__ == "__main__":
             t_loop = time.perf_counter()
 
             TPTimePrior = current_step_tp
-            ProbIcePrior = current_step_prob_ice
+            ProbIceTimePrior = current_step_prob_ice
 
             if model_upper == "NAM_NEST" and FCST_period > 0:
                 Multiplier3 += 1 / 3
