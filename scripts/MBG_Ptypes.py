@@ -28,7 +28,9 @@ class MBG_Ptypes:
         ProbRA = xr.where(T <= 273.15, 0.0, ProbRA)
         ProbRA = np.clip(ProbRA, 0.0, 100.0)
 
-        return xr.where(TP >= 0.001, ProbRA, 0.0)
+    #    return xr.where(TP >= 0.001, ProbRA, 0.0)
+        return xr.where((TP >= 0.001) & (ProbRA >= 15), ProbRA, 0.0)
+    
 
     @staticmethod
     def executeRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP, SFCTW):
@@ -57,7 +59,8 @@ class MBG_Ptypes:
         ProbFZRA = xr.where(T >= 274.81, 0.0, ProbFZRA)
         ProbFZRA = np.clip(ProbFZRA, 0.0, 100.0)
 
-        return xr.where(TP > 0.001, ProbFZRA, 0.0)
+      #  return xr.where(TP > 0.001, ProbFZRA, 0.0)
+        return xr.where((TP >= 0.001) & (ProbFZRA >= 15), ProbFZRA, 0.0)
 
     @staticmethod
     def executeFZRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP, Wind, Tw):
@@ -100,7 +103,9 @@ class MBG_Ptypes:
         ProbSN = xr.where((PETotalAloftWB > 0) & (SFCTW > 273.15), ProbSN * 0.5, ProbSN)
         ProbSN = xr.where(SFCTW > 274.82, 0.0, ProbSN)
 
-        return xr.where(TP > 0.001, ProbSN, 0.0)
+      #  return xr.where(TP > 0.001, ProbSN, 0.0)
+        return xr.where((TP >= 0.001) & (ProbSN >= 15), ProbSN, 0.0)
+
 
     @staticmethod
     def executeSNAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP, SFCTW):
@@ -132,7 +137,8 @@ class MBG_Ptypes:
         ProbPL = np.clip(xr.where(PETotalAloftWB < 0.01, 0.0, ProbPL), 0.0, 100.0)
         ProbPL = np.clip((ProbICE / 100.0) * ProbPL, 0.0, 100.0)
 
-        return xr.where(TP > 0.005, ProbPL, 0.0)
+     #   return xr.where(TP > 0.005, ProbPL, 0.0)
+        return xr.where((TP >= 0.001) & (ProbPL >= 15), ProbPL, 0.0)
 
     @staticmethod
     def executePLAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TP):
