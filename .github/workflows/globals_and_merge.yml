@@ -2,9 +2,9 @@ name: Global Models & Combined Panels
 
 on:
   schedule:
-    # GFS, HRDPS (& GEM on 00Z/12Z) - shifted to :59 past 02,08,14,20 UTC
+    # GFS, HRDPS - shifted to :59 past 02,08,14,20 UTC
     - cron: '59 2,8,14,20 * * *'
-    # RAP & Combined Global/Meso Panels
+    # RAP, & GEM (on 00Z/12Z) & Combined Global/Meso Panels
     - cron: '19 3,9,15,21 * * *'
   workflow_dispatch:
 
@@ -72,9 +72,9 @@ jobs:
             exit 1
           fi
 
-      # 3. GEM (02:59, 14:59 UTC — handles both on-time 02/14Z and delayed 03-04/15-16Z starts)
+      # 3. GEM (03:09, 15:09 UTC — handles both on-time 02/14Z and delayed 03-04/15-16Z starts)
       - name: Run GEM & Push
-        if: github.event.schedule == '59 2,8,14,20 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '09 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -94,7 +94,7 @@ jobs:
             fi
           fi
 
-      # 4. RAP (03:19, 09:19, 15:19, 21:19 UTC)
+      # 4. RAP (03:09, 09:19, 15:19, 21:19 UTC)
       - name: Run RAP & Push
         if: github.event.schedule == '19 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
