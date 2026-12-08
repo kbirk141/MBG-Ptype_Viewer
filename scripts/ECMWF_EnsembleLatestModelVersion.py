@@ -579,17 +579,43 @@ def render_10panel_figure(Model, Modelb, fields, date_for_filename, FCST_period)
     print(f" {msg}")
 
 
+def _build_ptype_category_gates(ProbSN, ProbRA, ProbFZRA, ProbPL, min_pot=MIN_POT_PLOT_THRESHOLD):
+    """Returns boolean DataArray masks requiring each constituent P-type potential to be >= min_pot."""
+    sn_ok = ProbSN >= min_pot
+    ra_ok = ProbRA >= min_pot
+    fzra_ok = ProbFZRA >= min_pot
+    pl_ok = ProbPL >= min_pot
+
+    return {
+        "SNType": sn_ok,
+        "RAType": ra_ok,
+        "FZRAType": fzra_ok,
+        "PLType": pl_ok,
+        "FZRAPLMixType": fzra_ok & pl_ok,
+        "SNPLMixType": sn_ok & pl_ok,
+        "SNFZRAMixType": sn_ok & fzra_ok,
+        "SNFZRAPLMixType": sn_ok & fzra_ok & pl_ok,
+        "RASNMixType": ra_ok & sn_ok,
+        "RAPLMixType": ra_ok & pl_ok,
+        "RASNPLMixType": ra_ok & sn_ok & pl_ok,
+        "RAFZRAMixType": ra_ok & fzra_ok,
+        "RASNFZRAMixType": ra_ok & sn_ok & fzra_ok,
+        "RAPLFZRAMixType": ra_ok & pl_ok & fzra_ok,
+        "RASNPLFZRAMixType": ra_ok & sn_ok & pl_ok & fzra_ok,
+    }
+
+
 def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, min_pot=MIN_POT_PLOT_THRESHOLD):
     """
-    Computes all 15 dominant & mixed P-type masks, restricting classification
-    to instances where each individual potential is >= min_pot (default 10%).
+    Computes all 15 dominant & mixed P-type masks, strictly restricting
+    every single and mixed category to cells where each constituent Pot >= min_pot (10%).
     """
     ProbSN_g = xr.where(ProbSN >= min_pot, ProbSN, 0.0)
     ProbRA_g = xr.where(ProbRA >= min_pot, ProbRA, 0.0)
     ProbFZRA_g = xr.where(ProbFZRA >= min_pot, ProbFZRA, 0.0)
     ProbPL_g = xr.where(ProbPL >= min_pot, ProbPL, 0.0)
 
-    return {
+    raw_masks = {
         "RAType": MBG_Ptypes.executeDominantRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
         "SNType": MBG_Ptypes.executeDominantSNPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
         "FZRAType": MBG_Ptypes.executeDominantFZRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
@@ -606,6 +632,9 @@ def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, m
         "RAPLFZRAMixType": MBG_Ptypes.executeDominantRAPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
         "RASNPLFZRAMixType": MBG_Ptypes.executeDominantRASNPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
     }
+
+    category_gates = _build_ptype_category_gates(ProbSN, ProbRA, ProbFZRA, ProbPL, min_pot=min_pot)
+    return {k: xr.where(category_gates[k], raw_masks[k], 0.0) for k in raw_masks}
 
 
 def compute_modal_ptype_layers(member_fields_list):
@@ -1000,7 +1029,7 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
 
 
 def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 75), prefix="RRFS_ENS", label_name="RRFS"):
-    """Computes Ensemble Mean (with modal P-type consensus) and Percentile fields."""
+    """Computes Ensemble Mean (with modal P-type consensus gated by >= 10% mean Pot) and Percentile fields."""
     ref = member_fields_list[0]
     n_mem = len(member_fields_list)
 
@@ -1026,6 +1055,11 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
     mean_SLP = _mean_da("SLP")
 
     ens_modal_ptype_masks = compute_modal_ptype_layers(member_fields_list)
+    mean_gates = _build_ptype_category_gates(
+        mean_ProbSN, mean_ProbRA, mean_ProbFZRA, mean_ProbPL, min_pot=MIN_POT_PLOT_THRESHOLD
+    )
+    for key, gate_mask in mean_gates.items():
+        ens_modal_ptype_masks[key] = xr.where(gate_mask, ens_modal_ptype_masks[key], 0.0)
 
     outputs = {
         f"{prefix}_MEAN": {
