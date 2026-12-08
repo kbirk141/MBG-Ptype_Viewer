@@ -871,15 +871,15 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
             mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
 
-#    ProbRA = MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
-#    ProbFZRA = MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
-#    ProbSN = MBG_Ptypes.executeProbSN(totalEnergyFull, totalEnergyAloft, ProbIceTimePrior, TPTimeNOW, tw_SFC)
-#    ProbPL = MBG_Ptypes.executeProbPL(totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC)
+    ProbRA = MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
+    ProbFZRA = MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
+    ProbSN = MBG_Ptypes.executeProbSN(totalEnergyFull, totalEnergyAloft, ProbIceTimePrior, TPTimeNOW, tw_SFC)
+    ProbPL = MBG_Ptypes.executeProbPL(totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC)
 
-    ProbRA = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)))) < 15.0, 0.0, a)
-    ProbFZRA = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)))) < 15.0, 0.0, a)
-    ProbSN = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbSN(totalEnergyFull, totalEnergyAloft, ProbIceTimePrior, TPTimeNOW, tw_SFC)))) < 15.0, 0.0, a)
-    ProbPL = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbPL(totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC)))) < 15.0, 0.0, a)
+#    ProbRA = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)))) < 15.0, 0.0, a)
+#    ProbFZRA = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)))) < 15.0, 0.0, a)
+#    ProbSN = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbSN(totalEnergyFull, totalEnergyAloft, ProbIceTimePrior, TPTimeNOW, tw_SFC)))) < 15.0, 0.0, a)
+#    ProbPL = np.where((a := np.nan_to_num(np.asarray(MBG_Ptypes.executeProbPL(totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC)))) < 15.0, 0.0, a)
     
     FZRA_amounts = MBG_Ptypes.executeFZRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, Wind, tw_SFC)
     PL_amounts = MBG_Ptypes.executePLAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
