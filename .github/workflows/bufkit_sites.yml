@@ -16,6 +16,7 @@ concurrency:
 jobs:
   run-bufkit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
 
@@ -27,7 +28,7 @@ jobs:
           environment-file: environment.yml
           environment-name: mbg-weather
           micromamba-version: "2.0.5-0"
-          cache-environment: false
+          cache-environment: true
 
       - name: Run Multi-Site BUFKIT Processor
         working-directory: scripts
@@ -37,16 +38,26 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
           git add public/OutputTextFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update BUFKIT text outputs"
+
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
           fi
+
+          git commit -m "Update BUFKIT text outputs"
           git checkout -- .
+
           for i in 1 2 3 4 5; do
             git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
+            if git pull --rebase -X theirs origin main && git push; then
+              exit 0
+            fi
             echo "Push rejected due to concurrent update; retrying ($i/5)..."
             git rebase --abort 2>/dev/null || true
             sleep 3
           done
+
+          echo "Failed to push after 5 attempts."
           exit 1
