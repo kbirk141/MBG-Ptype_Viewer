@@ -1,0 +1,134 @@
+name: Run GEFS Ensemble Winter Precip
+
+on:
+  workflow_dispatch:
+    inputs:
+      fcst_periods:
+        description: "Number of 3-hour forecast periods to process (28 = 84h, 48 = 144h, 80 = 240h)"
+        required: false
+        default: "28"
+      plot_members:
+        description: "Also plot individual members (true/false)"
+        required: false
+        default: "false"
+      cycle:
+        description: "Model cycle to merge (00Z, 06Z, 12Z, 18Z, or auto)"
+        required: false
+        default: "auto"
+  schedule:
+    # Run ~4h 35m after the 00Z, 06Z, 12Z, and 18Z cycles once GEFS (atmos.5) is posted
+    - cron: "35 4,10,16,22 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  run-gefs-ensemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. GEFS Ensemble (atmos.5: Control c00 + 30 Perturbed Members p01..p30)
+      - name: Run GEFS Ensemble & Push
+        env:
+          MBG_MODEL: GEFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '28' }}
+          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python RRFSEnsembleLatestModelVersion.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update GEFS Ensemble plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 2. GEFS Ensemble Current-Cycle Merge (auto-skips if merge scripts don't exist)
+      - name: Run Current Cycle GEFS Ensemble Merge & Push
+        env:
+          MBG_MODEL: GEFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+          INPUT_CYCLE: ${{ github.event.inputs.cycle || 'auto' }}
+        run: |
+          if [ "$INPUT_CYCLE" = "auto" ]; then
+            LATEST_DIR=$(ls -td public/PlanViewFiles/GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_*Z_WinterPrecipAmounts 2>/dev/null | head -n 1 || true)
+            if [ -n "$LATEST_DIR" ]; then
+              CYCLE=$(basename "$LATEST_DIR" | sed -E 's/.*_([0-9]{2}Z)_WinterPrecipAmounts/\1/')
+            else
+              UTC_HR=$(date -u +%-H)
+              if [ "$UTC_HR" -ge 4 ] && [ "$UTC_HR" -lt 10 ]; then
+                CYCLE="00Z"
+              elif [ "$UTC_HR" -ge 10 ] && [ "$UTC_HR" -lt 16 ]; then
+                CYCLE="06Z"
+              elif [ "$UTC_HR" -ge 16 ] && [ "$UTC_HR" -lt 22 ]; then
+                CYCLE="12Z"
+              else
+                CYCLE="18Z"
+              fi
+            fi
+          else
+            CYCLE="$INPUT_CYCLE"
+          fi
+
+          MERGE_SCRIPT="${CYCLE}GEFS_ENSEMBLE_Merge.py"
+          if [ ! -f "scripts/$MERGE_SCRIPT" ]; then
+            echo "No merge script scripts/$MERGE_SCRIPT found; skipping merge step."
+            exit 0
+          fi
+
+          echo "Detected current run cycle: $CYCLE -> Running $MERGE_SCRIPT"
+          cd scripts
+          micromamba run -n mbg-weather python "$MERGE_SCRIPT"
+          cd ..
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined ${CYCLE} GEFS Ensemble PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
