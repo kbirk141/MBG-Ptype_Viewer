@@ -409,19 +409,19 @@ def ExecutePtypes(ProbIceAve, TotalPEnergy2, TotalNEnergy2, PPA2, H2,DTK2,TK2,TW
  # minProb = __builtins__['min'](ProbRA,  ProbFZRA, ProbSN, ProbPL)
   
   PrecipPlot = Precip[0]
-  if ProbRA ==maxProb and ProbRA >= 0.5*AllProbs:
+  if ProbRA ==maxProb and ProbRA >= 0.75*AllProbs:
     if ProbIce <50 and PrecipPlot<=0.01:
       MainPtype = "DZ"
     else:
       MainPtype = "RA" 
-  elif ProbFZRA ==maxProb and ProbFZRA >= 0.5*AllProbs:
+  elif ProbFZRA ==maxProb and ProbFZRA >= 0.75*AllProbs:
     if ProbIce <50 and PrecipPlot<=0.01:
       MainPtype = "FZDZ"
     else:
       MainPtype = "FZ" 
-  elif ProbSN ==maxProb and ProbSN >= 0.5*AllProbs:
+  elif ProbSN ==maxProb and ProbSN >= 0.75*AllProbs:
     MainPtype = "SN"
-  elif ProbPL ==maxProb and ProbPL >= 0.5*AllProbs:
+  elif ProbPL ==maxProb and ProbPL >= 0.75*AllProbs:
     MainPtype = "PL"
   elif probliquid <=maxProb/2 and ProbSN >=maxProb/2 and ProbPL >= maxProb/2:
     MainPtype = "SNPL"
