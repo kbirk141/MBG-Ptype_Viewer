@@ -16,7 +16,7 @@ concurrency:
 jobs:
   run-bufkit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       PYTHONUNBUFFERED: "1"
 
