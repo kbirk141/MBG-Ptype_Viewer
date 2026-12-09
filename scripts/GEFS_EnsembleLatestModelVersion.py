@@ -116,13 +116,6 @@ RRFS_ENSEMBLE_MEMBERS = {
 RRFS_ENS_AGG_MODELS = ("RRFS", "RRFS_ENS_MEAN", "RRFS_ENS_P25", "RRFS_ENS_P50", "RRFS_ENS_P75")
 ECMWF_ENS_AGG_MODELS = ("ECMWF_ENS", "ECMWF_ENS_MEAN", "ECMWF_ENS_P25", "ECMWF_ENS_P50", "ECMWF_ENS_P75")
 
-PTYPE_MASK_KEYS = (
-    "FZRAType", "PLType", "SNType", "RAType",
-    "FZRAPLMixType", "SNFZRAPLMixType", "SNPLMixType", "SNFZRAMixType",
-    "RASNMixType", "RASNPLMixType", "RAPLMixType",
-    "RAFZRAMixType", "RASNFZRAMixType", "RAPLFZRAMixType", "RASNPLFZRAMixType",
-)
-
 GEFS_ENSEMBLE_MEMBERS = {
     "GEFS_MEM00": "c00",
     **{f"GEFS_MEM{i:02d}": f"p{i:02d}" for i in range(1, 31)},
@@ -137,6 +130,15 @@ def _parse_gefs_member(model_upper):
     if model_upper in GEFS_ENSEMBLE_MEMBERS:
         return True, GEFS_ENSEMBLE_MEMBERS[model_upper]
     return False, None
+
+
+PTYPE_MASK_KEYS = (
+    "FZRAType", "PLType", "SNType", "RAType",
+    "FZRAPLMixType", "SNFZRAPLMixType", "SNPLMixType", "SNFZRAMixType",
+    "RASNMixType", "RASNPLMixType", "RAPLMixType",
+    "RAFZRAMixType", "RASNFZRAMixType", "RAPLFZRAMixType", "RASNPLFZRAMixType",
+)
+
 
 def _parse_rrfs_member(model_upper):
     """Returns (is_rrfs, herbie_member_int) for deterministic RRFS, RRFS_MEM01..05, and RRFS_ENS_* outputs."""
@@ -312,7 +314,7 @@ def _get_projected_grid_and_extents(model_upper, is_rrfs, lons, lats, pre_stride
     n_extent, s_extent, w_extent, e_extent = (44, 38, -92, -86) if (model_upper in ("HRRR", "HRDPS") or is_rrfs) else (45, 36, -94, -85)
     extents = [w_extent, e_extent, s_extent, n_extent]
 
-is_regular_latlon = (
+    is_regular_latlon = (
         model_upper in ("GFS", "ECMWF_HRES", "ECMWF", "ECMWF_ENS", "GEM", "GDPS", "GEFS_MEAN")
         or model_upper.startswith(("ECMWF_ENS", "ECMWF_MEM", "GEFS_ENS", "GEFS_MEM"))
         or lons.ndim == 1
@@ -695,8 +697,8 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     """Computes thermodynamics, P-type potentials, dominant P-types, and step/total amounts for one model/member."""
     model_upper = Model.upper()
     is_rrfs, _ = _parse_rrfs_member(model_upper)
-    is_ecmwf = model_upper in ("ECMWF_HRES", "ECMWF", "ECMWF_ENS") or model_upper.startswith("ECMWF_MEM")
     is_gefs, _ = _parse_gefs_member(model_upper)
+    is_ecmwf = model_upper in ("ECMWF_HRES", "ECMWF", "ECMWF_ENS") or model_upper.startswith("ECMWF_MEM")
     if not quiet:
         print(f"-> Computing Physics & MBG P-Types for: {Model} F{FCST_period:03d}")
 
@@ -1225,6 +1227,7 @@ def process_standard_model(fcst_period, model_run_date, date_for_filename, model
         _cleanup_herbie_files([H])
         return None, model_b
 
+
 def process_gefs_model(fcst_period, model_run_date, model_a="GEFS_MEM00"):
     """Thread-safe network download for GEFS 0.5-deg ensemble members (c00, p01..p30) or GEFS_MEAN."""
     model_upper = model_a.upper()
@@ -1272,6 +1275,7 @@ def process_gefs_model(fcst_period, model_run_date, model_a="GEFS_MEM00"):
         print(f"Error downloading {model_upper} hour {fcst_period}: {e}")
         _cleanup_herbie_files([H])
         return None, "gefs"
+
 
 def _decode_standard_herbie(download_payload, model_upper):
     """Decodes the pre-subsetted local GRIB2 file on the main thread (eccodes-safe)."""
@@ -2746,7 +2750,6 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individua
     print(f"GEFS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-
 if __name__ == "__main__":
     Modela = os.environ.get("MBG_MODEL", "RRFS_ENSEMBLE")
     num_periods = int(os.environ.get("MBG_FCST_PERIODS", "60"))
@@ -2773,7 +2776,7 @@ if __name__ == "__main__":
         )
         sys.exit(0)
 
-    if model_upper == "GEFS_ENSEMBLE":  # <--- MAKE SURE THIS BLOCK IS PRESENT
+    if model_upper == "GEFS_ENSEMBLE":
         gefs_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_gefs_ensemble_pipeline(
             num_fcst_periods=gefs_periods,
@@ -2804,7 +2807,7 @@ if __name__ == "__main__":
         "GDPS": ("gdps", "15km", None),
         "HRDPS": ("hrdps", "continental/2.5km", None),
         "GEFS_MEAN": ("gefs", "atmos.5", None),
-        **{k: ("gefs", "atmos.5", None) for k in GEFS_ENSEMBLE_MEMBERS},   
+        **{k: ("gefs", "atmos.5", None) for k in GEFS_ENSEMBLE_MEMBERS},
     }
 
     if model_upper not in model_map:
@@ -2879,10 +2882,10 @@ if __name__ == "__main__":
             if model_upper in ("ECMWF_HRES", "ECMWF"):
                 latest_kwargs["resolution"] = "0p25"
                 latest_kwargs["priority"] = ["aws", "google", "ecmwf"]
-            if model_upper == "GEFS_MEAN":
+            elif model_upper == "GEFS_MEAN":
                 latest_kwargs["member"] = "mean"
             elif gefs_member is not None:
-                latest_kwargs["member"] = gefs_member            
+                latest_kwargs["member"] = gefs_member
 
             H_latest = HerbieLatest(**latest_kwargs)
             model_run_date = pd.to_datetime(H_latest.date)
