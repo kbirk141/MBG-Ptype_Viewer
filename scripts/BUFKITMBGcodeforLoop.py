@@ -399,49 +399,70 @@ def ExecutePtypes(ProbIceAve, TotalPEnergy2, TotalNEnergy2, PPA2, H2,DTK2,TK2,TW
   #convert to Fahrenheit for tables
   SFCTw2 = (SFCTw - 273.15) * 9/5 +32
 
-  #Dominant P-TYPE
+  # Dominant P-TYPE
   AllProbs = ProbRA + ProbFZRA + ProbSN + ProbPL
-  probliquid = ProbRA + ProbFZRA
- # print("RA", ProbRA, ProbFZRA, ProbSN, ProbPL)
-  maxProb = int(round(__builtins__['max'](ProbRA, ProbFZRA, ProbSN, ProbPL)))
-  minProb = int(round(__builtins__['min'](ProbRA, ProbFZRA, ProbSN, ProbPL)))
- # maxProb = __builtins__['max'](ProbRA, ProbFZRA, ProbSN, ProbPL)
- # minProb = __builtins__['min'](ProbRA,  ProbFZRA, ProbSN, ProbPL)
-  
+  maxProb = __builtins__['max'](ProbRA, ProbFZRA, ProbSN, ProbPL)
   PrecipPlot = Precip[0]
-  if ProbRA ==maxProb and ProbRA >= 0.75*AllProbs:
-    if ProbIce <50 and PrecipPlot<=0.01:
-      MainPtype = "DZ"
-    else:
-      MainPtype = "RA" 
-  elif ProbFZRA ==maxProb and ProbFZRA >= 0.75*AllProbs:
-    if ProbIce <50 and PrecipPlot<=0.01:
-      MainPtype = "FZDZ"
-    else:
-      MainPtype = "FZ" 
-  elif ProbSN ==maxProb and ProbSN >= 0.75*AllProbs:
-    MainPtype = "SN"
-  elif ProbPL ==maxProb and ProbPL >= 0.75*AllProbs:
-    MainPtype = "PL"
-  elif probliquid <=maxProb/2 and ProbSN >=maxProb/2 and ProbPL >= maxProb/2:
-    MainPtype = "SNPL"
-  elif ProbPL <=maxProb/2 and ProbSN >=maxProb/2 and ProbFZRA >= maxProb/2:
-    MainPtype = "FZSN"
-  elif ProbPL <=maxProb/2 and ProbSN >=maxProb/2 and ProbRA >= maxProb/2:
-    MainPtype = "RASN"    
-  elif ProbSN <=maxProb/2 and ProbRA >=maxProb/2 and ProbPL >= maxProb/2:
-    MainPtype = "RAPL"
-  elif ProbSN <=maxProb/2 and ProbFZRA >=maxProb/2 and ProbPL >= maxProb/2:
-    MainPtype = "FZPL"
-  elif ProbSN >=maxProb/2 and ProbRA >=maxProb/2 and ProbPL >= maxProb/2:
-    MainPtype = "RASNPL"    
-  elif ProbSN >=maxProb/2 and ProbFZRA >=maxProb/2 and ProbPL >= maxProb/2:
-    MainPtype = "FZSNPL"
-  elif ProbSN <=maxProb/2 and ProbPL <=maxProb/2 and ProbRA >=maxProb/2 and ProbFZRA >= maxProb/2:
-    MainPtype = "RA&FZ"
-  else:
-    MainPtype = "?"
 
+  if AllProbs <= 0 or maxProb <= 0:
+    MainPtype = "None"
+  else:
+    # 1. Check for a clear single dominant type (>= 75% of total probability)
+    if ProbRA == maxProb and ProbRA >= 0.75 * AllProbs:
+      MainPtype = "DZ" if (ProbIce < 50 and PrecipPlot <= 0.01) else "RA"
+    elif ProbFZRA == maxProb and ProbFZRA >= 0.75 * AllProbs:
+      MainPtype = "FZDZ" if (ProbIce < 50 and PrecipPlot <= 0.01) else "FZ"
+    elif ProbSN == maxProb and ProbSN >= 0.75 * AllProbs:
+      MainPtype = "SN"
+    elif ProbPL == maxProb and ProbPL >= 0.75 * AllProbs:
+      MainPtype = "PL"
+
+    # 2. Otherwise, collect all types that are at least half of maxProb
+    else:
+      halfMax = maxProb / 2.0
+      hasRA   = ProbRA >= halfMax
+      hasFZ   = ProbFZRA >= halfMax
+      hasSN   = ProbSN >= halfMax
+      hasPL   = ProbPL >= halfMax
+
+      # If RA and FZRA are both >= halfMax alongside SN/PL, keep the stronger liquid type
+      # so it maps cleanly to your existing 3-way codes (RASNPL or FZSNPL)
+      if hasRA and hasFZ and (hasSN or hasPL):
+        if ProbFZRA >= ProbRA:
+          hasRA = False
+        else:
+          hasFZ = False
+
+      # 3-way mixes
+      if hasRA and hasSN and hasPL:
+        MainPtype = "RASNPL"
+      elif hasFZ and hasSN and hasPL:
+        MainPtype = "FZSNPL"
+
+      # 2-way mixes
+      elif hasSN and hasPL:
+        MainPtype = "SNPL"
+      elif hasFZ and hasSN:
+        MainPtype = "FZSN"
+      elif hasRA and hasSN:
+        MainPtype = "RASN"
+      elif hasRA and hasPL:
+        MainPtype = "RAPL"
+      elif hasFZ and hasPL:
+        MainPtype = "FZPL"
+      elif hasRA and hasFZ:
+        MainPtype = "RA&FZ"
+
+      # 3. Fallback for the 50%-75% dead zone (only 1 type is >= halfMax, e.g. 70% SN / 30% RA)
+      elif ProbRA == maxProb:
+        MainPtype = "DZ" if (ProbIce < 50 and PrecipPlot <= 0.01) else "RA"
+      elif ProbFZRA == maxProb:
+        MainPtype = "FZDZ" if (ProbIce < 50 and PrecipPlot <= 0.01) else "FZ"
+      elif ProbSN == maxProb:
+        MainPtype = "SN"
+      else:
+        MainPtype = "PL"
+  
       
   FZRA_amounts = MBG_Ptypes.executeFZRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, Precip, WindSpeed, SFCTw)
   PL_amounts = MBG_Ptypes.executePLAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, Precip)
