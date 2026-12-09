@@ -21,7 +21,7 @@ on:
         default: "auto"
   schedule:
     # Run ~6h 35m after the main 00Z and 12Z synoptic cycles once ECMWF HRES & ENS (enfo) are posted
-    - cron: "35 6,18 * * *"
+    - cron: "35 0,6,12,18 * * *"
 
 permissions:
   contents: write
