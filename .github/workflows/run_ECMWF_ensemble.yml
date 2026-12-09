@@ -33,7 +33,7 @@ concurrency:
 jobs:
   run-ecmwf-and-ensemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 120
     env:
       PYTHONUNBUFFERED: "1"
 
