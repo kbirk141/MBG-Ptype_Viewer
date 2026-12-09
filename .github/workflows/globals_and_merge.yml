@@ -74,7 +74,7 @@ jobs:
 
       # 3. GEM (03:09, 15:09 UTC — handles both on-time 02/14Z and delayed 03-04/15-16Z starts)
       - name: Run GEM & Push
-        if: github.event.schedule == '09 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '19 3,9,15,21 * * *' || github.event_name == 'workflow_dispatch'
         run: |
           set -e
           HOUR=$(date -u +%H)
