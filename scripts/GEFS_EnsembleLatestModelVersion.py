@@ -2773,7 +2773,7 @@ if __name__ == "__main__":
         )
         sys.exit(0)
 
-     if model_upper == "GEFS_ENSEMBLE":
+    if model_upper == "GEFS_ENSEMBLE":  # <--- MAKE SURE THIS BLOCK IS PRESENT
         gefs_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_gefs_ensemble_pipeline(
             num_fcst_periods=gefs_periods,
@@ -2781,7 +2781,7 @@ if __name__ == "__main__":
             percentiles=(25, 50, 75),
             prefetch_hours=2,
         )
-        sys.exit(0) 
+        sys.exit(0)
 
     is_rrfs, rrfs_member = _parse_rrfs_member(model_upper)
     is_gefs, gefs_member = _parse_gefs_member(model_upper)
