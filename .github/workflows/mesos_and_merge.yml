@@ -25,14 +25,25 @@ jobs:
       PYTHONUNBUFFERED: "1"
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
-      - uses: mamba-org/setup-micromamba@v2
+      - name: Add 8 GB swap space to prevent OOM
+        run: |
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment.yml
           environment-name: mbg-weather
           micromamba-version: "2.0.5-0"
-          cache-environment: false
+          cache-environment: true
 
       - name: Configure Git
         run: |
@@ -65,6 +76,7 @@ jobs:
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
             git commit -m "Update HRRR plan-view PNGs"
