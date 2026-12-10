@@ -2169,7 +2169,7 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
     if fcst_period > 0:
         requests_list.append(("APCP", "SFC_0", fcst_period))
 
-for lvl in levels:
+    for lvl in levels:
         # Match both 4-digit zero-padded (ISBL_0850) and unpadded (ISBL_850) ECCC filenames
         lvl_regex = f"ISBL_0?{lvl}"
         requests_list.extend([
@@ -2189,7 +2189,7 @@ for lvl in levels:
     for step_hr in set(r[-1] for r in requests_list):
         dir_html_cache[step_hr] = _get_msc_dir_html(f"{base_url}/{step_hr:03d}/")
 
-download_tasks = []
+    download_tasks = []
     for var_name, lvl_pattern, step_hr in requests_list:
         pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{lvl_pattern}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
         matches = re.findall(pattern, dir_html_cache[step_hr])
