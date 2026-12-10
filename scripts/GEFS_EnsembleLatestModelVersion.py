@@ -101,6 +101,7 @@ _PROJ_CACHE = {}
 _SLICE_CACHE = {}
 _ECMWF_CACHE = {"z": None}
 _GEM_CACHE = {"orog": None}
+_GEFS_CACHE = {"orog": None}
 _HRDPS_CACHE = {"orog": None, "y_slice": None, "x_slice": None, "lat_sub": None, "lon_sub": None}
 _MSC_DIR_CACHE = {}
 _CACHE_LOCK = threading.Lock()
@@ -1306,6 +1307,17 @@ def _decode_standard_herbie(download_payload, model_upper):
                 drop_c = [c for c in da.coords if c not in da.dims]
                 merged_vars[var_name] = da.drop_vars(drop_c)
 
+        if model_upper.startswith("GEFS"):
+            if "orog" in merged_vars:
+                with _CACHE_LOCK:
+                    if _GEFS_CACHE["orog"] is None:
+                        _GEFS_CACHE["orog"] = merged_vars["orog"].load()
+            else:
+                with _CACHE_LOCK:
+                    cached_orog = _GEFS_CACHE["orog"]
+                if cached_orog is not None:
+                    merged_vars["orog"] = cached_orog
+
         ds_final = xr.Dataset(merged_vars, coords=ref_coords)
         if 'isobaricInhPa' in ds_final.dims:
             ds_final = ds_final.sortby('isobaricInhPa', ascending=False)
@@ -2162,7 +2174,7 @@ def fetch_forecast_dataset(fcst_period, model_run_date, date_for_filename, model
     elif is_rrfs:
         return process_rrfs_model(fcst_period, model_run_date, date_for_filename, model_a=model_a), "rrfs"
     elif is_gefs or model_upper == "GEFS_MEAN":
-        return process_gefs_model(fcst_period, model_run_date, model_a=model_a), "gefs"
+        return process_gefs_model(fcst_period, model_run_date, model_a=model_a)
     elif model_upper in ("ECMWF_HRES", "ECMWF"):
         return process_ecmwf_model(fcst_period, model_run_date, date_for_filename), "ifs"
     elif model_upper in ECMWF_ENS_AGG_MODELS:
