@@ -5,14 +5,14 @@ from PIL import Image, ImageDraw, ImageFont
 # 1. Configure your input/output folders
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles")
-OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_GEFS_Ensemble_Combined")
+OUTPUT_DIR = str(REPO_ROOT / "public" / "PlanViewFiles" / "00Z_GEPS_Ensemble_Combined")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
-    {"name": "RRFS_ENS_P25",  "pattern": "GEFS_ENS_P25/gefs/GEFS_ENS_P25_00Z_WinterPrecipAmounts/GEFS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
-    {"name": "RRFS_ENS_MEAN", "pattern": "GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_00Z_WinterPrecipAmounts/GEFS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "RRFS_ENS_P75",  "pattern": "GEFS_ENS_P75/gefs/GEFS_ENS_P75_00Z_WinterPrecipAmounts/GEFS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "RRFS_ENS_P25",  "pattern": "GEPS_ENS_P25/geps/GEPS_ENS_P25_00Z_WinterPrecipAmounts/GEPS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "RRFS_ENS_MEAN", "pattern": "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_00Z_WinterPrecipAmounts/GEPS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    {"name": "RRFS_ENS_P75",  "pattern": "GEPS_ENS_P75/geps/GEPS_ENS_P75_00Z_WinterPrecipAmounts/GEPS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
 ]
 
 # Base timesteps: 0, 3, 6, ..., 84
@@ -273,6 +273,6 @@ for hr in TIMESTEPS:
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
 
-    out_path = os.path.join(OUTPUT_DIR, f"00Z_GEFS_Ensemble_FCSTHour_{hr}.png")
+    out_path = os.path.join(OUTPUT_DIR, f"00Z_GEPS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
     print(f"Saved: {out_path}")
