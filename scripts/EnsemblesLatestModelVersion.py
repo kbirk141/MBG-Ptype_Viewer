@@ -1131,8 +1131,9 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
 
 def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
     """
-    Computes thermodynamics, P-types, and accumulations across ALL ensemble members simultaneously
-    along the 'number' dimension in a single vectorized NumPy pass (10x-15x faster than looping per member).
+    Computes thermodynamics, P-types, and accumulations across ALL available ensemble members
+    simultaneously along the 'number' dimension in a single vectorized NumPy pass.
+    Safely aligns member state arrays even if a member drops out at a given forecast hour.
     """
     model_upper = Model.upper()
     try:
@@ -1145,7 +1146,6 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
         print(f"Error: Variable {e} not found in ensemble dataset for {Model}. Available: {list(ds_ens.data_vars)}")
         return None
 
-    # Ensure consistent axis order: (number, lat, lon) and (number, isobaricInhPa, lat, lon)
     spatial_dims = [d for d in surface_temp.dims if d != "number"]
     surface_temp = surface_temp.transpose("number", *spatial_dims)
     surface_rh = surface_rh.transpose("number", *spatial_dims)
@@ -1158,26 +1158,50 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
     rh_levels = rh_levels.transpose("number", "isobaricInhPa", *spatial_dims)
     geopotential_levels = geopotential_levels.transpose("number", "isobaricInhPa", *spatial_dims)
 
+    active_nums = surface_temp["number"].values
+    member_numbers = [int(n) for n in active_nums]
+
+    def _slice_state_to_active(state_val, fill_val=0.0):
+        if isinstance(state_val, xr.DataArray) and "number" in state_val.dims:
+            return state_val.reindex(number=active_nums, fill_value=fill_val)
+        return state_val
+
+    tp_prior_sub = _slice_state_to_active(ens_state.get("TPTimePrior"), fill_val=np.nan)
+    # If any active member had no prior step (NaN), force reset of bucket subtraction for that member
+    if isinstance(tp_prior_sub, xr.DataArray) and np.isnan(tp_prior_sub.values).any():
+        tp_prior_sub = tp_prior_sub.fillna(0.0)
+
+    prob_ice_prior_sub = _slice_state_to_active(ens_state.get("ProbIceTimePrior", 0.0), fill_val=0.0)
+    sn_tot_sub = _slice_state_to_active(ens_state.get("SN_AmountTotal", 0.0), fill_val=0.0)
+    fzra_tot_sub = _slice_state_to_active(ens_state.get("FZRA_AmountTotal", 0.0), fill_val=0.0)
+
     res = _compute_thermo_and_ptypes_core(
         model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
         surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
         geopotential_levels, pressure1, topo, Wind, SLP, TP1,
         FCST_period, 0, 0, 0,
-        ens_state.get("TPTimePrior"),
-        ens_state.get("SN_AmountTotal", 0.0),
-        ens_state.get("FZRA_AmountTotal", 0.0),
-        ens_state.get("ProbIceTimePrior", 0.0),
+        tp_prior_sub,
+        sn_tot_sub,
+        fzra_tot_sub,
+        prob_ice_prior_sub,
     )
     if res is None:
         return None
 
-    ens_state["TPTimePrior"] = res["TP1"]
-    ens_state["ProbIceTimePrior"] = res["ProbIcePresent"]
-    ens_state["SN_AmountTotal"] = res["SN_AmountTotal"]
-    ens_state["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
+    def _merge_state_back(prev_state, new_sub):
+        if isinstance(prev_state, xr.DataArray) and "number" in prev_state.dims:
+            union_nums = np.union1d(prev_state["number"].values, active_nums)
+            out = prev_state.reindex(number=union_nums, fill_value=0.0).copy()
+            out.loc[dict(number=active_nums)] = new_sub
+            return out
+        return new_sub
+
+    ens_state["TPTimePrior"] = _merge_state_back(ens_state.get("TPTimePrior"), res["TP1"])
+    ens_state["ProbIceTimePrior"] = _merge_state_back(ens_state.get("ProbIceTimePrior"), res["ProbIcePresent"])
+    ens_state["SN_AmountTotal"] = _merge_state_back(ens_state.get("SN_AmountTotal"), res["SN_AmountTotal"])
+    ens_state["FZRA_AmountTotal"] = _merge_state_back(ens_state.get("FZRA_AmountTotal"), res["FZRA_AmountTotal"])
 
     fields_3d = res["fields"]
-    member_numbers = [int(n) for n in surface_temp["number"].values]
     member_fields_list = []
     for idx in range(len(member_numbers)):
         mem_dict = {
