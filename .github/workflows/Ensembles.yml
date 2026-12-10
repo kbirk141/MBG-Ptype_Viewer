@@ -175,7 +175,21 @@ jobs:
           micromamba run -n mbg-weather python "${{ matrix.det_script }}"
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          bash scripts/git_commit_push.sh "Update ${{ matrix.det_model }} plan-view PNGs"
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update ${{ matrix.det_model }} plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
 
       # 2. Ensemble Run
       - name: Run Ensemble (${{ matrix.ens_model }}) & Push
@@ -188,7 +202,21 @@ jobs:
           micromamba run -n mbg-weather python "${{ matrix.ens_script }}"
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          bash scripts/git_commit_push.sh "Update ${{ matrix.ens_model }} plan-view PNGs"
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update ${{ matrix.ens_model }} plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
 
       # 3. Current-Cycle Ensemble Merge, Stamp & Push
       - name: Run Current Cycle Merge (${{ matrix.ens_model }}) & Push
@@ -206,7 +234,6 @@ jobs:
               print(input_cycle)
               raise SystemExit
 
-          # Find directories modified during this job (within last 2 hours)
           now = datetime.datetime.now(datetime.timezone.utc).timestamp()
           recent_dirs = [
               d for d in glob.glob(f"public/PlanViewFiles/{os.environ['MEAN_DIR_GLOB']}")
@@ -238,5 +265,18 @@ jobs:
           micromamba run -n mbg-weather python "$MERGE_SCRIPT"
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          bash scripts/git_commit_push.sh "Update Combined ${CYCLE} ${{ matrix.ens_model }} PNGs"
 
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined ${CYCLE} ${{ matrix.ens_model }} PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
