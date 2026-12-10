@@ -723,9 +723,18 @@ def _compute_thermo_and_ptypes_core(
     Core vectorized thermodynamics + MBG P-types engine.
     Works seamlessly on 2D (lat, lon) deterministic arrays AND 3D (member, lat, lon) ensemble arrays!
     """
-    tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
-    tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
+  #  tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
+   # tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
 
+    tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
+    if hasattr(tw_SFC, "transpose"):
+        tw_SFC = tw_SFC.transpose(*surface_temp.dims)
+
+    tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
+    if hasattr(tw_levels, "transpose"):
+        tw_levels = tw_levels.transpose(*geopotential_levels.dims)
+
+    
     tw_SFC_np = np.asarray(tw_SFC)
     topo_np = np.asarray(topo)
     tw_c_np = np.asarray(tw_levels)
