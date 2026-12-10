@@ -10,9 +10,9 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
-    {"name": "RRFS_ENS_P25",  "pattern": "GEPS_ENS_P25/geps/GEPS_ENS_P25_00Z_WinterPrecipAmounts/GEPS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
-    {"name": "RRFS_ENS_MEAN", "pattern": "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_00Z_WinterPrecipAmounts/GEPS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "RRFS_ENS_P75",  "pattern": "GEPS_ENS_P75/geps/GEPS_ENS_P75_00Z_WinterPrecipAmounts/GEPS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "RRFS_ENS_P25",  "pattern": "GEPS_ENS_P25_00Z_WinterPrecipAmounts/GEPS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "RRFS_ENS_MEAN", "pattern": "GEPS_ENS_MEAN_00Z_WinterPrecipAmounts/GEPS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    {"name": "RRFS_ENS_P75",  "pattern": "GEPS_ENS_P75_00Z_WinterPrecipAmounts/GEPS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
 ]
 
 # Base timesteps: 0, 3, 6, ..., 84
