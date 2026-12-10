@@ -1,5 +1,7 @@
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
@@ -10,9 +12,9 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
-    {"name": "RRFS_ENS_P25",  "pattern": "GEFS_ENS_P25_12Z_WinterPrecipAmounts/GEFS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
-    {"name": "RRFS_ENS_MEAN", "pattern": "GEFS_ENS_MEAN_12Z_WinterPrecipAmounts/GEFS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
-    {"name": "RRFS_ENS_P75",  "pattern": "GEFS_ENS_P75_12Z_WinterPrecipAmounts/GEFS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "GEFS_ENS_P25",  "pattern": "GEFS_ENS_P25_12Z_WinterPrecipAmounts/GEFS_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "GEFS_ENS_MEAN", "pattern": "GEFS_ENS_MEAN_12Z_WinterPrecipAmounts/GEFS_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
+    {"name": "GEFS_ENS_P75",  "pattern": "GEFS_ENS_P75_12Z_WinterPrecipAmounts/GEFS_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
 ]
 
 # Base timesteps: 0, 3, 6, ..., 84
@@ -26,6 +28,7 @@ SRC_COLS = 5
 OUT_ROWS = 3
 OUT_COLS = 6
 PANELS_PER_MODEL = 6
+ROW_HEADER_H = 135
 
 
 def crop_tight_text(img, x1, y1, x2, y2, pad=4):
@@ -111,6 +114,15 @@ def load_stamp_font(size):
         return ImageFont.load_default()
 
 
+# Compute run timestamp once so every forecast hour in this cycle shares the exact same stamp
+now_utc = datetime.now(timezone.utc)
+now_chi = now_utc.astimezone(ZoneInfo("America/Chicago"))
+STAMP_TEXT = (
+    f"Updated: {now_utc.strftime('%m/%d %H:%M UTC')} "
+    f"({now_chi.strftime('%I:%M %p %Z')})"
+)
+STAMP_FONT = load_stamp_font(44)
+
 for hr in TIMESTEPS:
     model_blocks = []
     block_header_heights = []
@@ -130,9 +142,9 @@ for hr in TIMESTEPS:
             gray = img.convert("L")
             hdr_scan_h = int(h * HEADER_SCAN_RATIO)
 
-            # 1. Scan all the way to `w` on the right so "FCST Hour X | Valid: ..." is never clipped
-            hdr_left = crop_tight_text(img, 0, 0, int(w * 0.48), hdr_scan_h)
-            hdr_mid  = crop_tight_text(img, int(w * 0.48), 0, w, hdr_scan_h)
+            # 1. Stop at 0.78*w so we capture "FCST Hour X | Valid: ..." without grabbing the top-right stamp
+            hdr_left = crop_tight_text(img, 0, 0, int(w * 0.45), hdr_scan_h)
+            hdr_mid  = crop_tight_text(img, int(w * 0.45), 0, int(w * 0.78), hdr_scan_h)
 
             # 2. Column X-bounds (+12px on col1_left prevents any col0 colorbar pixel bleed)
             panel_w = w / SRC_COLS
@@ -194,17 +206,16 @@ for hr in TIMESTEPS:
 
             # Header bar layout: keep model label on the left, enlarge & center FCST Hour title
             left_text_h = 76
-            fcst_text_h = 110#135 #98
-            row_header_h = 135#165 #124
+            fcst_text_h = 110
 
-            block = Image.new("RGB", (panels_w, row_header_h + target_panel_h), (255, 255, 255))
+            block = Image.new("RGB", (panels_w, ROW_HEADER_H + target_panel_h), (255, 255, 255))
             left_end_x = 20
 
             if hdr_left is not None and hdr_left.height > 0:
                 scale = left_text_h / hdr_left.height
                 new_w = max(1, int(hdr_left.width * scale))
                 left_resized = hdr_left.resize((new_w, left_text_h), Image.Resampling.LANCZOS)
-                paste_y = (row_header_h - left_text_h) // 2
+                paste_y = (ROW_HEADER_H - left_text_h) // 2
                 block.paste(left_resized, (left_end_x, paste_y))
                 left_end_x += new_w + 40
 
@@ -212,14 +223,13 @@ for hr in TIMESTEPS:
                 scale = fcst_text_h / hdr_mid.height
                 new_w = max(1, int(hdr_mid.width * scale))
                 mid_resized = hdr_mid.resize((new_w, fcst_text_h), Image.Resampling.LANCZOS)
-                paste_y = (row_header_h - fcst_text_h) // 2
-                # Center across the row, ensuring it never overlaps the left model label
+                paste_y = (ROW_HEADER_H - fcst_text_h) // 2
                 center_x = max(left_end_x, (panels_w - new_w) // 2)
                 block.paste(mid_resized, (center_x, paste_y))
 
             curr_x = 0
             for p in ordered_panels:
-                block.paste(p, (curr_x, row_header_h))
+                block.paste(p, (curr_x, ROW_HEADER_H))
                 curr_x += p.width
 
             # Draw a subtle border around each model's block
@@ -227,11 +237,11 @@ for hr in TIMESTEPS:
             draw.rectangle([(0, 0), (block.width - 1, block.height - 1)], outline=(180, 180, 180), width=2)
 
             model_blocks.append(block)
-            block_header_heights.append(row_header_h)
+            block_header_heights.append(ROW_HEADER_H)
 
     valid_pairs = [(b, hh) for b, hh in zip(model_blocks, block_header_heights) if b is not None]
     if not valid_pairs:
-        print(f"Skipping Mesoscale at base hour {hr:03d}: No images found.")
+        print(f"Skipping GEFS Ensemble at base hour {hr:03d}: No images found.")
         continue
 
     # Standardize all 6-panel blocks to the exact same dimensions
@@ -272,6 +282,19 @@ for hr in TIMESTEPS:
         x_pos = col_idx * block_w
         y_pos = row_idx * block_h
         final_img.paste(block, (x_pos, y_pos))
+
+    # Stamp run timestamp in the top-right of Row 0's header bar
+    draw_final = ImageDraw.Draw(final_img)
+    bbox = draw_final.textbbox((0, 0), STAMP_TEXT, font=STAMP_FONT)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    tx = max(0, canvas_w - tw - 24)
+    ty = max(4, (ROW_HEADER_H - th) // 2)
+    pad = 8
+    draw_final.rectangle(
+        [tx - pad, ty - pad, min(canvas_w - 2, tx + tw + pad), ty + th + pad],
+        fill=(255, 255, 255),
+    )
+    draw_final.text((tx, ty), STAMP_TEXT, fill=(0, 0, 0), font=STAMP_FONT)
 
     out_path = os.path.join(OUTPUT_DIR, f"12Z_GEFS_Ensemble_FCSTHour_{hr}.png")
     final_img.save(out_path)
