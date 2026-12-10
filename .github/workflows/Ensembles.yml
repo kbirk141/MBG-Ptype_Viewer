@@ -34,10 +34,10 @@ on:
 
   schedule:
     # RRFS & RRFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~2h 43m later)
-    - cron: "59 2,8,14,20 * * *"
-    # GEFS Ensemble & Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
-    - cron: "29 3,9,15,21 * * *"
-    # ECMWF (HRES + ENS)  (00Z, 12Z -> posted ~6h 35m later)
+    - cron: "43 2,8,14,20 * * *"
+    # GEFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
+    - cron: "35 4,10,16,22 * * *"
+    # ECMWF (HRES + ENS) & Canadian GEPS (00Z, 12Z -> posted ~6h 35m later)
     - cron: "35 0,6,12,18 * * *"
 
 permissions:
@@ -48,61 +48,97 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  select-suites:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.filter.outputs.matrix }}
+    steps:
+      - name: Filter active suites for schedule or manual dispatch
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
+          INPUT_SUITE: ${{ github.event.inputs.suite || 'all' }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+
+          all_suites = [
+              {
+                  "suite": "rrfs",
+                  "cron_trigger": "43 2,8,14,20 * * *",
+                  "det_model": "RRFS",
+                  "det_script": "RRFSLatestModelVersion.py",
+                  "ens_model": "RRFS_ENSEMBLE",
+                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
+                  "default_periods": "60",
+                  "mean_dir": "RRFS_ENS_MEAN/rrfs/RRFS_ENS_MEAN_*Z_WinterPrecipAmounts",
+                  "merge_suffix": "RRFS_ENSEMBLE_Merge.py",
+                  "cycle_mode": "6h",
+              },
+              {
+                  "suite": "gefs",
+                  "cron_trigger": "35 4,10,16,22 * * *",
+                  "det_model": "",
+                  "det_script": "",
+                  "ens_model": "GEFS_ENSEMBLE",
+                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
+                  "default_periods": "28",
+                  "mean_dir": "GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_*Z_WinterPrecipAmounts",
+                  "merge_suffix": "GEFS_ENSEMBLE_Merge.py",
+                  "cycle_mode": "6h",
+              },
+              {
+                  "suite": "ecmwf",
+                  "cron_trigger": "35 0,6,12,18 * * *",
+                  "det_model": "ECMWF",
+                  "det_script": "ECMWF_EnsembleLatestModelVersion.py",
+                  "ens_model": "ECMWF_ENSEMBLE",
+                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
+                  "default_periods": "28",
+                  "mean_dir": "ECMWF_ENS_MEAN/enfo/ECMWF_ENS_MEAN_*Z_WinterPrecipAmounts",
+                  "merge_suffix": "EPS_ENSEMBLE_Merge.py",
+                  "cycle_mode": "12h",
+              },
+              {
+                  "suite": "geps",
+                  "cron_trigger": "35 0,6,12,18 * * *",
+                  "det_model": "",
+                  "det_script": "",
+                  "ens_model": "GEPS_ENSEMBLE",
+                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
+                  "default_periods": "28",
+                  "mean_dir": "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts",
+                  "merge_suffix": "GEPS_ENSEMBLE_Merge.py",
+                  "cycle_mode": "12h",
+              },
+          ]
+
+          event_name = os.environ["EVENT_NAME"]
+          cron_val = os.environ["SCHEDULE_CRON"]
+          input_suite = os.environ["INPUT_SUITE"]
+
+          if event_name == "schedule":
+              selected = [s for s in all_suites if s["cron_trigger"] == cron_val]
+          elif input_suite == "all":
+              selected = all_suites
+          else:
+              selected = [s for s in all_suites if s["suite"] == input_suite]
+
+          payload = json.dumps({"include": selected}, separators=(",", ":"))
+          print("Selected suites:", [s["suite"] for s in selected])
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"matrix={payload}\n")
+          EOF
+
   run-ensemble-suite:
+    needs: select-suites
+    if: ${{ needs.select-suites.outputs.matrix != '{"include":[]}' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - suite: rrfs
-            cron_trigger: "59 2,8,14,20 * * *"
-            det_model: "RRFS"
-            det_script: "RRFSLatestModelVersion.py"
-            ens_model: "RRFS_ENSEMBLE"
-            ens_script: "RRFSEnsembleLatestModelVersion.py"
-            default_periods: "60"
-            mean_dir: "RRFS_ENS_MEAN/rrfs/RRFS_ENS_MEAN_*Z_WinterPrecipAmounts"
-            merge_suffix: "RRFS_ENSEMBLE_Merge.py"
-            cycle_mode: "6h"
-
-          - suite: gefs
-            cron_trigger: "29 3,9,15,21 * * *"
-            det_model: ""
-            det_script: ""
-            ens_model: "GEFS_ENSEMBLE"
-            ens_script: "RRFSEnsembleLatestModelVersion.py"
-            default_periods: "28"
-            mean_dir: "GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_*Z_WinterPrecipAmounts"
-            merge_suffix: "GEFS_ENSEMBLE_Merge.py"
-            cycle_mode: "6h"
-
-          - suite: geps
-            cron_trigger: "29 3,9,15,21 * * *"
-            det_model: ""
-            det_script: ""
-            ens_model: "GEPS_ENSEMBLE"
-            ens_script: "RRFSEnsembleLatestModelVersion.py"
-            default_periods: "28"
-            mean_dir: "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts"
-            merge_suffix: "GEPS_ENSEMBLE_Merge.py"
-            cycle_mode: "12h"
-
-          - suite: ecmwf
-            cron_trigger: "35 0,6,12,18 * * *"
-            det_model: "ECMWF"
-            det_script: "ECMWF_EnsembleLatestModelVersion.py"
-            ens_model: "ECMWF_ENSEMBLE"
-            ens_script: "RRFSEnsembleLatestModelVersion.py"
-            default_periods: "28"
-            mean_dir: "ECMWF_ENS_MEAN/enfo/ECMWF_ENS_MEAN_*Z_WinterPrecipAmounts"
-            merge_suffix: "EPS_ENSEMBLE_Merge.py"
-            cycle_mode: "12h"           
-
-# Only run matrix legs matching either the active cron schedule or manual workflow_dispatch input
-    if: >-
-      (github.event_name == 'schedule' && github.event.schedule == matrix.cron_trigger) ||
-      (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == matrix.suite))
+      matrix: ${{ fromJSON(needs.select-suites.outputs.matrix) }}
 
     env:
       PYTHONUNBUFFERED: "1"
