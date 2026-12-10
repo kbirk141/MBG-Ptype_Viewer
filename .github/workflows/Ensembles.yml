@@ -143,11 +143,22 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
-      MBG_WORK_DIR: /tmp/mbg_work_grib
+      MBG_WORK_DIR: /mnt/mbg_work_grib
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Add 8 GB swap space to prevent OOM
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
 
       - name: Set up Micromamba environment
         uses: mamba-org/setup-micromamba@v2
@@ -171,6 +182,7 @@ jobs:
           MBG_MODEL: ${{ matrix.det_model }}
           MBG_FCST_PERIODS: ${{ inputs.fcst_periods || matrix.default_periods }}
         run: |
+          set -e
           cd scripts
           micromamba run -n mbg-weather python "${{ matrix.det_script }}"
           cd ..
@@ -182,13 +194,17 @@ jobs:
           fi
 
           git checkout -- .
-          for i in 1 2 3 4 5; do
+          for i in $(seq 1 15); do
             git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            if git pull --rebase -X theirs origin main && git push; then
+              exit 0
+            fi
+            DELAY=$((RANDOM % 8 + 3))
+            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
             git rebase --abort 2>/dev/null || true
-            sleep 3
+            sleep "$DELAY"
           done
+          echo "Failed to push after 15 attempts."
           exit 1
 
       # 2. Ensemble Run
@@ -198,6 +214,7 @@ jobs:
           MBG_FCST_PERIODS: ${{ inputs.fcst_periods || matrix.default_periods }}
           MBG_PLOT_MEMBERS: ${{ inputs.plot_members || 'false' }}
         run: |
+          set -e
           cd scripts
           micromamba run -n mbg-weather python "${{ matrix.ens_script }}"
           cd ..
@@ -209,13 +226,17 @@ jobs:
           fi
 
           git checkout -- .
-          for i in 1 2 3 4 5; do
+          for i in $(seq 1 15); do
             git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            if git pull --rebase -X theirs origin main && git push; then
+              exit 0
+            fi
+            DELAY=$((RANDOM % 8 + 3))
+            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
             git rebase --abort 2>/dev/null || true
-            sleep 3
+            sleep "$DELAY"
           done
+          echo "Failed to push after 15 attempts."
           exit 1
 
       # 3. Current-Cycle Ensemble Merge, Stamp & Push
@@ -226,6 +247,7 @@ jobs:
           MEAN_DIR_GLOB: ${{ matrix.mean_dir }}
           CYCLE_MODE: ${{ matrix.cycle_mode }}
         run: |
+          set -e
           CYCLE=$(python3 - <<'EOF'
           import datetime, glob, os, re
 
@@ -272,11 +294,15 @@ jobs:
           fi
 
           git checkout -- .
-          for i in 1 2 3 4 5; do
+          for i in $(seq 1 15); do
             git rebase --abort 2>/dev/null || true
-            git pull --rebase -X theirs origin main && git push && exit 0
-            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            if git pull --rebase -X theirs origin main && git push; then
+              exit 0
+            fi
+            DELAY=$((RANDOM % 8 + 3))
+            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
             git rebase --abort 2>/dev/null || true
-            sleep 3
+            sleep "$DELAY"
           done
+          echo "Failed to push after 15 attempts."
           exit 1
