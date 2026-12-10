@@ -231,7 +231,7 @@ for hr in TIMESTEPS:
 
             curr_x = 0
             for p in ordered_panels:
-                block.paste(p, (curr_x, row_header_h))
+                block.paste(p, (curr_x, row_header_H))
                 curr_x += p.width
 
             # Draw a subtle border around each model's block
