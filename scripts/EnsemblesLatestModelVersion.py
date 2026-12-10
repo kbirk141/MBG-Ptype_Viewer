@@ -2199,14 +2199,13 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
         dir_html_cache[step_hr] = _get_msc_dir_html(f"{base_url}/{step_hr:03d}/")
 
     download_tasks = []
-    for var_name, lvl_pattern, step_hr in requests_list:
-        pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{lvl_pattern}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
+    for var_name, lvl_name, step_hr in requests_list:
+        pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{lvl_name}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
         matches = re.findall(pattern, dir_html_cache[step_hr])
+        clean_lvl_name = lvl_name.replace("0?", "")
         for m_href in sorted(set(matches)):
             grib_name = os.path.basename(m_href)
-            # Extract clean level label (e.g. ISBL_0850 -> ISBL_850) for decoder
-            lvl_clean = re.sub(r'ISBL_0*(\d+)', r'ISBL_\1', lvl_pattern)
-            download_tasks.append((var_name, lvl_clean, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
+            download_tasks.append((var_name, clean_lvl_name, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
 
     def _download_one(task):
         var_name, lvl_name, url, local_grib = task
@@ -2306,7 +2305,7 @@ def _decode_geps_herbie(download_payload):
                         continue
 
                     if lvl_name.startswith("ISBL_"):
-                        lvl_val = float(lvl_name.split("_")[-1])
+                        lvl_val = float(re.sub(r"[^0-9.]", "", lvl_name.split("_")[-1]))
                         for v_key in ("t", "gh", "r", "depr"):
                             if v_key in ds_sub.data_vars:
                                 da = _ensure_number_dim(ds_sub[v_key], default_mem=file_mem_num)
