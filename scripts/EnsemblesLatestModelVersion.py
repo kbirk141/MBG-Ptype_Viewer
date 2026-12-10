@@ -2035,7 +2035,8 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
             ("DEPR", lvl_str, fcst_period),
         ])
 
-    save_dir = str(WORK_TMP_DIR / "GEPS_ENS")
+    # Isolate per-hour downloads in a step subfolder so prefetched hours never overwrite/delete shared P000 files
+    save_dir = str(WORK_TMP_DIR / "GEPS_ENS" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
     d_str, cyc = date_for_filename.split("_")
     run_stamp = f"{d_str}{cyc}"
@@ -2082,6 +2083,17 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
     return ("GEPS_ENS", fcst_period, downloaded_items)
 
 
+def _ensure_number_dim(da, default_mem=0):
+    """Safely promotes scalar 'number' coordinate or missing 'number' into a proper 'number' dimension."""
+    if "number" in da.dims:
+        return da
+    if "number" in da.coords:
+        mem_val = int(da.coords["number"].values)
+        da = da.drop_vars("number")
+        return da.expand_dims(number=[mem_val])
+    return da.expand_dims(number=[default_mem])
+
+
 def _decode_geps_herbie(download_payload):
     """Main-thread decoder for Canadian GEPS GRIB2 files across all 21 members (number=0..20)."""
     _, fcst_period, downloaded_items = download_payload
@@ -2095,7 +2107,7 @@ def _decode_geps_herbie(download_payload):
         for var_name, lvl_name, local_grib in downloaded_items:
             try:
                 mem_match = re.search(r'_[MP](\d{3})(?:_|\.grib2)', os.path.basename(local_grib))
-                file_mem_num = int(mem_match.group(1)) if mem_match else None
+                file_mem_num = int(mem_match.group(1)) if mem_match else 0
 
                 ds_list = cfgrib.open_datasets(local_grib, backend_kwargs={"indexpath": ""})
                 for ds_raw in ds_list:
@@ -2139,19 +2151,18 @@ def _decode_geps_herbie(download_payload):
                         lvl_val = float(lvl_name.split("_")[-1])
                         for v_key in ("t", "gh", "r", "depr"):
                             if v_key in ds_sub.data_vars:
-                                da = ds_sub[v_key]
-                                if "number" not in da.dims:
-                                    m_id = file_mem_num if file_mem_num is not None else 0
-                                    da = da.assign_coords(number=m_id).expand_dims("number")
-                                if "isobaricInhPa" not in da.dims:
-                                    da = da.assign_coords(isobaricInhPa=lvl_val).expand_dims("isobaricInhPa")
+                                da = _ensure_number_dim(ds_sub[v_key], default_mem=file_mem_num)
+                                if "isobaricInhPa" in da.dims:
+                                    pass
+                                elif "isobaricInhPa" in da.coords:
+                                    da = da.drop_vars("isobaricInhPa").expand_dims(isobaricInhPa=[lvl_val])
+                                else:
+                                    da = da.expand_dims(isobaricInhPa=[lvl_val])
                                 extra_coords = [c for c in da.coords if c not in da.dims]
                                 upper_air_buckets[v_key].setdefault(lvl_val, []).append(da.drop_vars(extra_coords))
                     else:
                         for v_key, da in ds_sub.data_vars.items():
-                            if "number" not in da.dims:
-                                m_id = file_mem_num if file_mem_num is not None else 0
-                                da = da.assign_coords(number=m_id).expand_dims("number")
+                            da = _ensure_number_dim(da, default_mem=file_mem_num)
                             extra_coords = [c for c in da.coords if c not in da.dims]
                             sfc_buckets.setdefault(v_key, []).append(da.drop_vars(extra_coords))
             except Exception as parse_err:
