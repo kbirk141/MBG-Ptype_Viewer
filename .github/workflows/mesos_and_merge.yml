@@ -32,10 +32,12 @@ jobs:
 
       - name: Add 8 GB swap space to prevent OOM
         run: |
-          sudo fallocate -l 8G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          sudo swapoff -a
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h       
 
       - name: Set up Micromamba environment
         uses: mamba-org/setup-micromamba@v2
