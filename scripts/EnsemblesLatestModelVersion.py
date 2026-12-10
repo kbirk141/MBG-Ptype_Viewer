@@ -535,7 +535,7 @@ def _worker_render_10panel(Model, Modelb, payload, date_for_filename, FCST_perio
         plt.figtext(0.97, 0.93, f"FCST Hour {FCST_period} | Valid: {valid_str}", ha="right", fontsize=34)
 
         folder_name = f"{Model}_{run_hour_str}Z_WinterPrecipAmounts"
-        output_dir = BASE_OUTPUT_DIR / Model / Modelb / folder_name
+        output_dir = BASE_OUTPUT_DIR / folder_name
         output_dir.mkdir(parents=True, exist_ok=True)
         filename_png = f"{Model}_PtypeAmounts_FCSTHour_{FCST_period}.png"
         filepath_str = str(output_dir / filename_png)
@@ -590,7 +590,7 @@ def _worker_render_4panel(Model, Modelb, payload, date_for_filename, FCST_period
         plt.figtext(0.50, 0.905, f"FCST Hour {FCST_period} | Valid: {valid_str}", ha="center", fontsize=28)
 
         folder_name = f"{Model}_{run_hour_str}Z_WinterPrecipAmounts"
-        output_dir = BASE_OUTPUT_DIR / Model / Modelb / folder_name
+        output_dir = BASE_OUTPUT_DIR / folder_name
         output_dir.mkdir(parents=True, exist_ok=True)
         filename_png = f"{Model}_PtypePotentials_FCSTHour_{FCST_period}.png"
         filepath_str = str(output_dir / filename_png)
@@ -2594,10 +2594,9 @@ def _decode_payload_on_main_thread(raw_payload, model_upper, rrfs_stride=3):
 
 def _sync_folder_to_shared_drive(model_name, model_b, date_for_filename):
     """Copies a completed run folder to SHARED_SYNC_DIR (if configured) and cleans up temporary GRIB files."""
-    local_model_dir = BASE_OUTPUT_DIR / model_name / model_b
     run_hour_str = date_for_filename.split('_')[1]
     folder_name = f"{model_name}_{run_hour_str}Z_WinterPrecipAmounts"
-    local_folder = local_model_dir / folder_name
+    local_folder = BASE_OUTPUT_DIR / folder_name
 
     if SHARED_SYNC_DIR and local_folder.is_dir():
         dest_dir = Path(SHARED_SYNC_DIR) / folder_name
