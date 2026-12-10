@@ -34,10 +34,10 @@ on:
 
   schedule:
     # RRFS & RRFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~2h 43m later)
-    - cron: "43 2,8,14,20 * * *"
-    # GEFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
-    - cron: "35 4,10,16,22 * * *"
-    # ECMWF (HRES + ENS) & Canadian GEPS (00Z, 12Z -> posted ~6h 35m later)
+    - cron: "59 2,8,14,20 * * *"
+    # GEFS Ensemble & Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
+    - cron: "29 3,9,15,21 * * *"
+    # ECMWF (HRES + ENS) (00Z, 12Z -> posted ~6h 35m later)
     - cron: "35 0,6,12,18 * * *"
 
 permissions:
@@ -66,7 +66,7 @@ jobs:
           all_suites = [
               {
                   "suite": "rrfs",
-                  "cron_trigger": "43 2,8,14,20 * * *",
+                  "cron_trigger": "59 2,8,14,20 * * *",
                   "det_model": "RRFS",
                   "det_script": "RRFSLatestModelVersion.py",
                   "ens_model": "RRFS_ENSEMBLE",
@@ -78,7 +78,7 @@ jobs:
               },
               {
                   "suite": "gefs",
-                  "cron_trigger": "35 4,10,16,22 * * *",
+                  "cron_trigger": "29 3,9,15,21 * * *",
                   "det_model": "",
                   "det_script": "",
                   "ens_model": "GEFS_ENSEMBLE",
@@ -87,6 +87,19 @@ jobs:
                   "mean_dir": "GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_*Z_WinterPrecipAmounts",
                   "merge_suffix": "GEFS_ENSEMBLE_Merge.py",
                   "cycle_mode": "6h",
+              },
+
+              {
+                  "suite": "geps",
+                  "cron_trigger": "29 3,9,15,21 * * *",
+                  "det_model": "",
+                  "det_script": "",
+                  "ens_model": "GEPS_ENSEMBLE",
+                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
+                  "default_periods": "28",
+                  "mean_dir": "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts",
+                  "merge_suffix": "GEPS_ENSEMBLE_Merge.py",
+                  "cycle_mode": "12h",
               },
               {
                   "suite": "ecmwf",
@@ -98,20 +111,9 @@ jobs:
                   "default_periods": "28",
                   "mean_dir": "ECMWF_ENS_MEAN/enfo/ECMWF_ENS_MEAN_*Z_WinterPrecipAmounts",
                   "merge_suffix": "EPS_ENSEMBLE_Merge.py",
-                  "cycle_mode": "12h",
+                  "cycle_mode": "6h",
               },
-              {
-                  "suite": "geps",
-                  "cron_trigger": "35 0,6,12,18 * * *",
-                  "det_model": "",
-                  "det_script": "",
-                  "ens_model": "GEPS_ENSEMBLE",
-                  "ens_script": "RRFSEnsembleLatestModelVersion.py",
-                  "default_periods": "28",
-                  "mean_dir": "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts",
-                  "merge_suffix": "GEPS_ENSEMBLE_Merge.py",
-                  "cycle_mode": "12h",
-              },
+              
           ]
 
           event_name = os.environ["EVENT_NAME"]
