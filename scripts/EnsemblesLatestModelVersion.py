@@ -1964,15 +1964,22 @@ def _decode_ecmwf_ens_herbie(download_payload):
 
 
 def _get_msc_dir_html(step_dir_url):
-    """Fetches and caches MSC Datamart directory HTML listings across hours."""
+    """Fetches and caches MSC Datamart directory HTML listings with retries."""
     with _CACHE_LOCK:
         if step_dir_url in _MSC_DIR_CACHE:
             return _MSC_DIR_CACHE[step_dir_url]
-    req = urllib.request.Request(step_dir_url, headers={"User-Agent": "Mozilla/5.0"})
-    html = urllib.request.urlopen(req, timeout=15).read().decode('utf-8', errors='ignore')
-    with _CACHE_LOCK:
-        _MSC_DIR_CACHE[step_dir_url] = html
-    return html
+    last_err = None
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(step_dir_url, headers={"User-Agent": "Mozilla/5.0"})
+            html = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', errors='ignore')
+            with _CACHE_LOCK:
+                _MSC_DIR_CACHE[step_dir_url] = html
+            return html
+        except Exception as e:
+            last_err = e
+            time.sleep(1.5 * (attempt + 1))
+    raise last_err
 
 
 def process_gem_model(fcst_period, model_run_date, date_for_filename):
@@ -2218,14 +2225,14 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
 
 
 def _ensure_number_dim(da, default_mem=0):
-    """Safely promotes scalar 'number' coordinate or missing 'number' into a proper 'number' dimension."""
+    """Strips all non-dimension scalar coordinates and promotes 'number' cleanly to a 1D/ND dimension."""
     if "number" in da.dims:
-        return da
-    if "number" in da.coords:
-        mem_val = int(da.coords["number"].values)
-        da = da.drop_vars("number")
-        return da.expand_dims(number=[mem_val])
-    return da.expand_dims(number=[default_mem])
+        extra_coords = [c for c in da.coords if c not in da.dims]
+        return da.drop_vars(extra_coords)
+    mem_val = int(np.asarray(da.coords["number"].values).item()) if "number" in da.coords else default_mem
+    extra_coords = [c for c in da.coords if c not in da.dims]
+    da_clean = da.drop_vars(extra_coords)
+    return da_clean.expand_dims(number=[mem_val])
 
 
 def _decode_geps_herbie(download_payload):
@@ -2269,9 +2276,13 @@ def _decode_geps_herbie(download_payload):
                     ds_sub = ds.sel(latitude=lat_slice, longitude=slice(min_lon, max_lon))
 
                     if "latitude" not in ref_coords and "latitude" in ds_sub.coords:
-                        ref_coords["latitude"] = ds_sub.coords["latitude"]
+                        ref_coords["latitude"] = ds_sub.coords["latitude"].drop_vars(
+                            [c for c in ds_sub.coords["latitude"].coords if c != "latitude"]
+                        )
                     if "longitude" not in ref_coords and "longitude" in ds_sub.coords:
-                        ref_coords["longitude"] = ds_sub.coords["longitude"]
+                        ref_coords["longitude"] = ds_sub.coords["longitude"].drop_vars(
+                            [c for c in ds_sub.coords["longitude"].coords if c != "longitude"]
+                        )
 
                     if var_name == "HGT" and lvl_name == "SFC_0":
                         with _CACHE_LOCK:
@@ -2286,25 +2297,19 @@ def _decode_geps_herbie(download_payload):
                         for v_key in ("t", "gh", "r", "depr"):
                             if v_key in ds_sub.data_vars:
                                 da = _ensure_number_dim(ds_sub[v_key], default_mem=file_mem_num)
-                                if "isobaricInhPa" in da.dims:
-                                    pass
-                                elif "isobaricInhPa" in da.coords:
-                                    da = da.drop_vars("isobaricInhPa").expand_dims(isobaricInhPa=[lvl_val])
-                                else:
+                                if "isobaricInhPa" not in da.dims:
                                     da = da.expand_dims(isobaricInhPa=[lvl_val])
-                                extra_coords = [c for c in da.coords if c not in da.dims]
-                                upper_air_buckets[v_key].setdefault(lvl_val, []).append(da.drop_vars(extra_coords))
+                                upper_air_buckets[v_key].setdefault(lvl_val, []).append(da)
                     else:
                         for v_key, da in ds_sub.data_vars.items():
                             da = _ensure_number_dim(da, default_mem=file_mem_num)
-                            extra_coords = [c for c in da.coords if c not in da.dims]
-                            sfc_buckets.setdefault(v_key, []).append(da.drop_vars(extra_coords))
+                            sfc_buckets.setdefault(v_key, []).append(da)
             except Exception as parse_err:
                 print(f"Warning: Could not parse GEPS {var_name} ({lvl_name}): {parse_err}")
 
         merged_vars = {}
         for v_key, da_list in sfc_buckets.items():
-            combined = xr.concat(da_list, dim="number").sortby("number")
+            combined = xr.concat(da_list, dim="number", coords="minimal", compat="override").sortby("number")
             _, unique_idx = np.unique(combined["number"].values, return_index=True)
             merged_vars[v_key] = combined.isel(number=unique_idx)
 
@@ -2313,10 +2318,10 @@ def _decode_geps_herbie(download_payload):
                 continue
             lvl_slices = []
             for lvl_val in sorted(lvl_dict.keys(), reverse=True):
-                combined_lvl = xr.concat(lvl_dict[lvl_val], dim="number").sortby("number")
+                combined_lvl = xr.concat(lvl_dict[lvl_val], dim="number", coords="minimal", compat="override").sortby("number")
                 _, unique_idx = np.unique(combined_lvl["number"].values, return_index=True)
                 lvl_slices.append(combined_lvl.isel(number=unique_idx))
-            merged_vars[v_key] = xr.concat(lvl_slices, dim="isobaricInhPa").sortby("isobaricInhPa", ascending=False)
+            merged_vars[v_key] = xr.concat(lvl_slices, dim="isobaricInhPa", coords="minimal", compat="override").sortby("isobaricInhPa", ascending=False)
 
         if "r2" not in merged_vars and "t2m" in merged_vars and "depr" in merged_vars:
             td2m = merged_vars["t2m"] - merged_vars["depr"]
@@ -2342,7 +2347,9 @@ def _decode_geps_herbie(download_payload):
             ds_final = ds_final.sortby("isobaricInhPa", ascending=False)
         return ds_final.load()
     except Exception as e:
+        import traceback
         print(f"Error compiling GEPS dataset for hour {fcst_period}: {e}")
+        traceback.print_exc()
         return None
     finally:
         for _, _, f_p in downloaded_items:
