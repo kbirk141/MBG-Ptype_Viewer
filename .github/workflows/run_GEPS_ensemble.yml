@@ -1,0 +1,125 @@
+name: Test Canadian GEPS Ensemble Winter Precip
+
+on:
+  workflow_dispatch:
+    inputs:
+      fcst_periods:
+        description: "Number of 3-hour forecast periods to process (e.g., 4 = 12h quick test, 28 = 84h full run)"
+        required: false
+        default: "8"
+      plot_members:
+        description: "Also plot individual members (true/false)"
+        required: false
+        default: "false"
+      cycle:
+        description: "Model cycle to merge (00Z, 12Z, or auto)"
+        required: false
+        default: "auto"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  run-geps-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+      MBG_WORK_DIR: /tmp/mbg_work_grib
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. Canadian GEPS Ensemble (Control + 20 Perturbed Members)
+      - name: Run Canadian GEPS Ensemble & Push
+        env:
+          MBG_MODEL: GEPS_ENSEMBLE
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '8' }}
+          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Canadian GEPS Ensemble plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 2. GEPS Ensemble Current-Cycle Merge (auto-skips if merge scripts don't exist yet)
+      - name: Run Current Cycle GEPS Ensemble Merge & Push
+        env:
+          MBG_MODEL: GEPS_ENSEMBLE
+          INPUT_CYCLE: ${{ github.event.inputs.cycle || 'auto' }}
+        run: |
+          if [ "$INPUT_CYCLE" = "auto" ]; then
+            LATEST_DIR=$(ls -td public/PlanViewFiles/GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts 2>/dev/null | head -n 1 || true)
+            if [ -n "$LATEST_DIR" ]; then
+              CYCLE=$(basename "$LATEST_DIR" | sed -E 's/.*_([0-9]{2}Z)_WinterPrecipAmounts/\1/')
+            else
+              UTC_HR=$(date -u +%-H)
+              if [ "$UTC_HR" -ge 6 ] && [ "$UTC_HR" -lt 18 ]; then
+                CYCLE="00Z"
+              else
+                CYCLE="12Z"
+              fi
+            fi
+          else
+            CYCLE="$INPUT_CYCLE"
+          fi
+
+          MERGE_SCRIPT="${CYCLE}GEPS_ENSEMBLE_Merge.py"
+          if [ ! -f "scripts/$MERGE_SCRIPT" ]; then
+            echo "No merge script scripts/$MERGE_SCRIPT found; skipping merge step."
+            exit 0
+          fi
+
+          echo "Detected current run cycle: $CYCLE -> Running $MERGE_SCRIPT"
+          cd scripts
+          micromamba run -n mbg-weather python "$MERGE_SCRIPT"
+          cd ..
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined ${CYCLE} GEPS Ensemble PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
