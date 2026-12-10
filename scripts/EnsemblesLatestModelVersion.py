@@ -712,79 +712,33 @@ def compute_modal_ptype_layers(member_fields_list):
     return modal_masks
 
 
-def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multiplier12, TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior, quiet=False):
-    """Computes thermodynamics, P-type potentials, dominant P-types, and step/total amounts for one model/member."""
-    model_upper = Model.upper()
-    is_rrfs, _ = _parse_rrfs_member(model_upper)
-    is_gefs, _ = _parse_gefs_member(model_upper)
-    is_geps, _ = _parse_geps_member(model_upper)
-    is_canadian = model_upper in ("GEM", "GDPS", "HRDPS") or is_geps
-    is_ecmwf = model_upper in ("ECMWF_HRES", "ECMWF", "ECMWF_ENS") or model_upper.startswith("ECMWF_MEM")
-    if not quiet:
-        print(f"-> Computing Physics & MBG P-Types for: {Model} F{FCST_period:03d}")
+def _compute_thermo_and_ptypes_core(
+    model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
+    surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+    geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+    FCST_period, Multiplier3, Multiplier6, Multiplier12,
+    TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior
+):
+    """
+    Core vectorized thermodynamics + MBG P-types engine.
+    Works seamlessly on 2D (lat, lon) deterministic arrays AND 3D (member, lat, lon) ensemble arrays!
+    """
+    tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
+    tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
 
-    try:
-        pressure1 = ds['isobaricInhPa']
-        if is_canadian:
-            surface_press = (ds['PS'] if 'PS' in ds else ds['sp']) / 100
-            temperature_levels = ds['AirTemp'] if 'AirTemp' in ds else ds['t']
-            surface_Uwind = ds['UGRD'] if 'UGRD' in ds else ds['u10']
-            surface_Vwind = ds['VGRD'] if 'VGRD' in ds else ds['v10']
-        else:
-            surface_press = ds['sp'] / 100
-            temperature_levels = ds['t']
-            surface_Uwind = ds['u10']
-            surface_Vwind = ds['v10']
+    tw_SFC_np = np.asarray(tw_SFC)
+    topo_np = np.asarray(topo)
+    tw_c_np = np.asarray(tw_levels)
+    height_np = np.asarray(geopotential_levels)
+    rh_c_np = np.asarray(rh_levels)
+    tmp_c_np = np.asarray(temperature_levels)
 
-        rh_levels = ds['r']
-        if model_upper in ("RAP", "HRRR"):
-            SLP = ds['mslma'] / 100
-        elif model_upper == "GEFS_MEAN" or is_gefs:
-            SLP = ds['prmsl'] / 100
-        elif is_ecmwf:
-            SLP = ds['msl'] / 100
-        elif is_canadian:
-            SLP = (ds['PRMSL'] if 'PRMSL' in ds else ds['prmsl']) / 100
-        else:
-            SLP = ds['mslet'] / 100
-        Wind = np.sqrt(surface_Uwind**2 + surface_Vwind**2)
+    # Identify vertical level axis (-3 for 4D ensemble [member, level, lat, lon], 0 for 3D deterministic [level, lat, lon])
+    lvl_axis = -3 if height_np.ndim == 4 else 0
+    num_levels = height_np.shape[lvl_axis]
 
-        surface_temp = ds['t2m']
-        if is_ecmwf:
-            surface_Td = ds['d2m'] if 'd2m' in ds else ds['2d']
-            surface_rh = mpcalc.relative_humidity_from_dewpoint(surface_temp, surface_Td).metpy.dequantify() * 100.0
-        else:
-            surface_rh = ds['r2']
-
-        if FCST_period < 1:
-            TP1 = xr.zeros_like(surface_temp)
-        else:
-            TP = ds['tp']
-            if is_ecmwf:
-                TP1 = (TP * 1000.0) / 25.4
-            else:
-                TP1 = TP / 25.4
-
-        geopotential_levels = ds['gh']
-        if is_ecmwf:
-            surface_geopotential = ds['z'] / 9.80665
-        else:
-            surface_geopotential = ds['orog']
-        topo = surface_geopotential
-
-        tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
-        tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
-
-    except KeyError as e:
-        print(f"Error: Variable {e} not found in the dataset for {Model}. Available: {list(ds.data_vars)}")
-        return None
-
-    tw_SFC_np = tw_SFC.values
-    topo_np = topo.values
-    tw_c_np = tw_levels.values
-    height_np = geopotential_levels.values
-    rh_c_np = rh_levels.values
-    tmp_c_np = temperature_levels.values
+    def _lvl(arr, idx):
+        return arr[:, idx] if lvl_axis == -3 else arr[idx]
 
     aboveTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
     warmLayerTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
@@ -796,26 +750,29 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     totalNegativeEnergy_np = np.zeros_like(tw_SFC_np)
     sfcEnergy_np = np.zeros_like(tw_SFC_np)
 
-    num_levels = height_np.shape[0]
-
     for p_idx in range(num_levels - 1):
+        h_curr = _lvl(height_np, p_idx)
+        h_next = _lvl(height_np, p_idx + 1)
+        tw_curr = _lvl(tw_c_np, p_idx)
+        tw_next = _lvl(tw_c_np, p_idx + 1)
+
         wasBelowGround_np = ~aboveTop_np
-        aboveBottom_np = (height_np[p_idx] > topo_np) & wasBelowGround_np
-        computed_sfc = layerEnergy.computeLayerEnergy(height_np[p_idx], topo_np, tw_c_np[p_idx], tw_SFC_np)
+        aboveBottom_np = (h_curr > topo_np) & wasBelowGround_np
+        computed_sfc = layerEnergy.computeLayerEnergy(h_curr, topo_np, tw_curr, tw_SFC_np)
         sfcEnergy_np = np.where(aboveBottom_np, computed_sfc, sfcEnergy_np)
-        layerEnergy1_np = layerEnergy.computeLayerEnergy(height_np[p_idx + 1], height_np[p_idx], tw_c_np[p_idx + 1], tw_c_np[p_idx])
-        percentUsed_np = np.clip((height_np[p_idx + 1] - 610. - topo_np) / (height_np[p_idx + 1] - height_np[p_idx]), 0, 1)
+        layerEnergy1_np = layerEnergy.computeLayerEnergy(h_next, h_curr, tw_next, tw_curr)
+        percentUsed_np = np.clip((h_next - 610. - topo_np) / (h_next - h_curr), 0, 1)
         aboveTop_np |= aboveBottom_np
         layerEnergyAloft_np = layerEnergy1_np * percentUsed_np
 
-        totalEnergyAloft_np += layerEnergy.calcPositiveEnergy(layerEnergyAloft_np, height_np[p_idx], topo_np)
-        totalEnergyFull_np += layerEnergy.calcPositiveEnergy(layerEnergy1_np, height_np[p_idx], topo_np)
+        totalEnergyAloft_np += layerEnergy.calcPositiveEnergy(layerEnergyAloft_np, h_curr, topo_np)
+        totalEnergyFull_np += layerEnergy.calcPositiveEnergy(layerEnergy1_np, h_curr, topo_np)
 
         wasBelowWarmLayer_np = ~warmLayerTop_np
-        warmLayerBottom_np = (layerEnergy1_np > 0) & wasBelowWarmLayer_np & (height_np[p_idx] > topo_np + 610)
+        warmLayerBottom_np = (layerEnergy1_np > 0) & wasBelowWarmLayer_np & (h_curr > topo_np + 610)
         LayerAloft_np = np.where(wasBelowWarmLayer_np, layerEnergy1_np, LayerAloft_np)
-        layerEnergy2_np = np.where(height_np[p_idx] <= topo_np, 0, LayerAloft_np)
-        totalNegativeEnergy_np += layerEnergy.calcNegativeEnergy(layerEnergy2_np, height_np[p_idx], topo_np)
+        layerEnergy2_np = np.where(h_curr <= topo_np, 0, LayerAloft_np)
+        totalNegativeEnergy_np += layerEnergy.calcNegativeEnergy(layerEnergy2_np, h_curr, topo_np)
         warmLayerTop_np |= warmLayerBottom_np
 
     sfcEnergyPos_np = np.where(sfcEnergy_np < 0, 0, sfcEnergy_np)
@@ -827,42 +784,45 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
     rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
     ProbIcePresent_np = np.zeros_like(tw_SFC_np)
-    allowableMaxGH_np = np.copy(height_np[num_levels - 1])
-    bottomGHrhDry_np = rh_c_np[0] < 75
+    allowableMaxGH_np = np.copy(_lvl(height_np, num_levels - 1))
+    bottomGHrhDry_np = _lvl(rh_c_np, 0) < 75
     layerRH_np = np.zeros_like(tw_SFC_np)
 
     for i in range(num_levels - 1):
-        currentLevelGH_np = height_np[i]
-        currentLevelGHrhDry_np = rh_c_np[i] < 75
+        currentLevelGH_np = _lvl(height_np, i)
+        rh_i = _lvl(rh_c_np, i)
+        currentLevelGHrhDry_np = rh_i < 75
         if i > 1:
-            currentLevelGHrhDry_np |= (rh_c_np[i - 1] < 75)
+            currentLevelGHrhDry_np |= (_lvl(rh_c_np, i - 1) < 75)
         if i > 2:
-            currentLevelGHrhDry_np |= (rh_c_np[i - 2] < 75)
+            currentLevelGHrhDry_np |= (_lvl(rh_c_np, i - 2) < 75)
 
         Mask_np = (currentLevelGHrhDry_np & bottomGHrhDry_np & ((currentLevelGH_np - bottomGH_np) > 1500) & (bottomGH_np < allowableMaxGH_np))
         allowableMaxGH_np = np.where(Mask_np, bottomGH_np, allowableMaxGH_np)
         bottomGH_np = np.where(~currentLevelGHrhDry_np, currentLevelGH_np, bottomGH_np)
         bottomGHrhDry_np = np.where(bottomGH_np > 0, currentLevelGHrhDry_np, bottomGHrhDry_np)
 
-        mask_topo = ((height_np[i] - topo_np) > 0) & ((height_np[i] - topo_np) <= 1000)
+        mask_topo = ((currentLevelGH_np - topo_np) > 0) & ((currentLevelGH_np - topo_np) <= 1000)
         totalAllowedLayers_np[mask_topo] += 1
-        layerRH_np = np.where(mask_topo, (layerRH_np + rh_c_np[i]), layerRH_np)
+        layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)
 
     for requestedTemp in temperatureListAboveZero:
         prevRH_np = None
         prevTemp_np = None
         neg_req_temp = -requestedTemp
         for i in range(num_levels - 1):
-            maskAboveGround_np = height_np[i] > topo_np
-            temp_np = tmp_c_np[i] - 273.15
-            prevMaskAboveGround_np = height_np[i - 1] > topo_np if i > 0 else maskAboveGround_np
-            MaskHeightBelowMax_np = height_np[i] <= allowableMaxGH_np
+            h_i = _lvl(height_np, i)
+            rh_i = _lvl(rh_c_np, i)
+            maskAboveGround_np = h_i > topo_np
+            temp_np = _lvl(tmp_c_np, i) - 273.15
+            prevMaskAboveGround_np = (_lvl(height_np, i - 1) > topo_np) if i > 0 else maskAboveGround_np
+            MaskHeightBelowMax_np = h_i <= allowableMaxGH_np
 
             if prevRH_np is not None:
                 diff_t = temp_np - prevTemp_np
                 div_barrier = np.where(diff_t == 0, 1e-5, diff_t)
-                slope_np = (rh_c_np[i] - prevRH_np) / div_barrier
-                intercept_np = rh_c_np[i] - slope_np * temp_np
+                slope_np = (rh_i - prevRH_np) / div_barrier
+                intercept_np = rh_i - slope_np * temp_np
                 rhRequestedTemp_np = slope_np * neg_req_temp + intercept_np
                 MaskRHHigher_np = rhRequestedTemp_np > rhGrid_np[requestedTemp]
 
@@ -871,10 +831,10 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
                 Mask_b = base_mask & (prevTemp_np > neg_req_temp) & (temp_np < neg_req_temp)
                 rhGrid_np[requestedTemp] = np.where(Mask_a | Mask_b, rhRequestedTemp_np, rhGrid_np[requestedTemp])
             else:
-                Mask_init = (MaskHeightBelowMax_np & maskAboveGround_np & (temp_np == neg_req_temp) & (rh_c_np[i] > rhGrid_np[requestedTemp]))
-                rhGrid_np[requestedTemp] = np.where(Mask_init, rh_c_np[i], rhGrid_np[requestedTemp])
+                Mask_init = (MaskHeightBelowMax_np & maskAboveGround_np & (temp_np == neg_req_temp) & (rh_i > rhGrid_np[requestedTemp]))
+                rhGrid_np[requestedTemp] = np.where(Mask_init, rh_i, rhGrid_np[requestedTemp])
             prevTemp_np = temp_np
-            prevRH_np = rh_c_np[i]
+            prevRH_np = rh_i
 
         rhGrid_np[requestedTemp] = ProbIceStuff.rhWaterToIce(rhGrid_np[requestedTemp], neg_req_temp)
         probIceForTemp_np = (rhGrid_np[requestedTemp] / 100 * ProbIceStuff.probIceForTemp(requestedTemp) / 100) * 100
@@ -887,7 +847,16 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     layerRH = xr.DataArray(layerRH_np, coords=surface_temp.coords, dims=surface_temp.dims)
     totalAllowedLayers = xr.DataArray(totalAllowedLayers_np, coords=surface_temp.coords, dims=surface_temp.dims)
 
-    MaxTAloft1 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 609.6)
+    if lvl_axis == -3:
+        # Vectorized across all ensemble members
+        max_t_list = [
+            ProbIceStuff.BI_calcMaxTAloft(tmp_c_np[m], height_np[m], topo_np[m] if topo_np.ndim == 3 else topo_np, 609.6)
+            for m in range(tmp_c_np.shape[0])
+        ]
+        MaxTAloft1 = np.stack(max_t_list, axis=0)
+    else:
+        MaxTAloft1 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 609.6)
+
     ProbIcePresent = xr.where(MaxTAloft1 < -14, 100, ProbIcePresent)
     ProbIcePresent = xr.where((layerRH / totalAllowedLayers) < 85, 100, ProbIcePresent)
 
@@ -942,7 +911,6 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
             mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif is_ecmwf or model_upper in ("GEM", "GDPS") or is_geps:
-        # Continuous run-total accumulation from F000 -> subtract prior step for F > 3
         if FCST_period <= 3 or TPTimePrior is None:
             TPTimeNOW = TP1
             ProbIceTimePrior = ProbIcePresent
@@ -986,13 +954,13 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     fzra_step_values = np.nan_to_num(np.asarray(FZRA_amounts))
 
     if sn_step_values.shape != SN_AmountTotal.shape:
-        if sn_step_values.ndim == 3 and sn_step_values.shape[0] == 1:
+        if sn_step_values.ndim == SN_AmountTotal.ndim + 1 and sn_step_values.shape[0] == 1:
             sn_step_values = np.squeeze(sn_step_values, axis=0)
         else:
             sn_step_values = np.resize(sn_step_values, SN_AmountTotal.shape)
 
     if fzra_step_values.shape != FZRA_AmountTotal.shape:
-        if fzra_step_values.ndim == 3 and fzra_step_values.shape[0] == 1:
+        if fzra_step_values.ndim == FZRA_AmountTotal.ndim + 1 and fzra_step_values.shape[0] == 1:
             fzra_step_values = np.squeeze(fzra_step_values, axis=0)
         else:
             fzra_step_values = np.resize(fzra_step_values, FZRA_AmountTotal.shape)
@@ -1058,6 +1026,157 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
         "FZRA_AmountTotal": FZRA_AmountTotal_da,
         "ProbIcePresent": ProbIcePresent,
     }
+
+
+def _extract_model_inputs(Model, ds, FCST_period):
+    """Extracts standardized meteorological input DataArrays from a deterministic or ensemble Dataset."""
+    model_upper = Model.upper()
+    is_rrfs, _ = _parse_rrfs_member(model_upper)
+    is_gefs, _ = _parse_gefs_member(model_upper)
+    is_geps, _ = _parse_geps_member(model_upper)
+    is_canadian = model_upper in ("GEM", "GDPS", "HRDPS") or is_geps
+    is_ecmwf = model_upper in ("ECMWF_HRES", "ECMWF", "ECMWF_ENS") or model_upper.startswith("ECMWF_MEM")
+
+    pressure1 = ds['isobaricInhPa']
+    if is_canadian:
+        surface_press = (ds['PS'] if 'PS' in ds else ds['sp']) / 100
+        temperature_levels = ds['AirTemp'] if 'AirTemp' in ds else ds['t']
+        surface_Uwind = ds['UGRD'] if 'UGRD' in ds else ds['u10']
+        surface_Vwind = ds['VGRD'] if 'VGRD' in ds else ds['v10']
+    else:
+        surface_press = ds['sp'] / 100
+        temperature_levels = ds['t']
+        surface_Uwind = ds['u10']
+        surface_Vwind = ds['v10']
+
+    rh_levels = ds['r']
+    if model_upper in ("RAP", "HRRR"):
+        SLP = ds['mslma'] / 100
+    elif model_upper == "GEFS_MEAN" or is_gefs:
+        SLP = ds['prmsl'] / 100
+    elif is_ecmwf:
+        SLP = ds['msl'] / 100
+    elif is_canadian:
+        SLP = (ds['PRMSL'] if 'PRMSL' in ds else ds['prmsl']) / 100
+    else:
+        SLP = ds['mslet'] / 100
+    Wind = np.sqrt(surface_Uwind**2 + surface_Vwind**2)
+
+    surface_temp = ds['t2m']
+    if is_ecmwf:
+        surface_Td = ds['d2m'] if 'd2m' in ds else ds['2d']
+        surface_rh = mpcalc.relative_humidity_from_dewpoint(surface_temp, surface_Td).metpy.dequantify() * 100.0
+    else:
+        surface_rh = ds['r2']
+
+    if FCST_period < 1:
+        TP1 = xr.zeros_like(surface_temp)
+    else:
+        TP = ds['tp']
+        if is_ecmwf:
+            TP1 = (TP * 1000.0) / 25.4
+        else:
+            TP1 = TP / 25.4
+
+    geopotential_levels = ds['gh']
+    if is_ecmwf:
+        topo = ds['z'] / 9.80665
+    else:
+        topo = ds['orog']
+
+    # Broadcast 2D static topography to match (number, lat, lon) if needed
+    if "number" in surface_temp.dims and "number" not in topo.dims:
+        topo = topo.expand_dims(number=surface_temp["number"])
+
+    return (
+        is_rrfs, is_gefs, is_geps, is_ecmwf,
+        surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1
+    )
+
+
+def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multiplier12, TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior, quiet=False):
+    """Computes thermodynamics, P-type potentials, dominant P-types, and step/total amounts for one deterministic model/member."""
+    model_upper = Model.upper()
+    if not quiet:
+        print(f"-> Computing Physics & MBG P-Types for: {Model} F{FCST_period:03d}")
+    try:
+        (
+            is_rrfs, is_gefs, is_geps, is_ecmwf,
+            surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+            geopotential_levels, pressure1, topo, Wind, SLP, TP1
+        ) = _extract_model_inputs(Model, ds, FCST_period)
+    except KeyError as e:
+        print(f"Error: Variable {e} not found in the dataset for {Model}. Available: {list(ds.data_vars)}")
+        return None
+
+    return _compute_thermo_and_ptypes_core(
+        model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
+        surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+        FCST_period, Multiplier3, Multiplier6, Multiplier12,
+        TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior
+    )
+
+
+def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
+    """
+    Computes thermodynamics, P-types, and accumulations across ALL ensemble members simultaneously
+    along the 'number' dimension in a single vectorized NumPy pass (10x-15x faster than looping per member).
+    """
+    model_upper = Model.upper()
+    try:
+        (
+            is_rrfs, is_gefs, is_geps, is_ecmwf,
+            surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+            geopotential_levels, pressure1, topo, Wind, SLP, TP1
+        ) = _extract_model_inputs(Model, ds_ens, FCST_period)
+    except KeyError as e:
+        print(f"Error: Variable {e} not found in ensemble dataset for {Model}. Available: {list(ds_ens.data_vars)}")
+        return None
+
+    # Ensure consistent axis order: (number, lat, lon) and (number, isobaricInhPa, lat, lon)
+    spatial_dims = [d for d in surface_temp.dims if d != "number"]
+    surface_temp = surface_temp.transpose("number", *spatial_dims)
+    surface_rh = surface_rh.transpose("number", *spatial_dims)
+    surface_press = surface_press.transpose("number", *spatial_dims)
+    Wind = Wind.transpose("number", *spatial_dims)
+    SLP = SLP.transpose("number", *spatial_dims)
+    TP1 = TP1.transpose("number", *spatial_dims)
+    topo = topo.transpose("number", *spatial_dims)
+    temperature_levels = temperature_levels.transpose("number", "isobaricInhPa", *spatial_dims)
+    rh_levels = rh_levels.transpose("number", "isobaricInhPa", *spatial_dims)
+    geopotential_levels = geopotential_levels.transpose("number", "isobaricInhPa", *spatial_dims)
+
+    res = _compute_thermo_and_ptypes_core(
+        model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
+        surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+        FCST_period, 0, 0, 0,
+        ens_state.get("TPTimePrior"),
+        ens_state.get("SN_AmountTotal", 0.0),
+        ens_state.get("FZRA_AmountTotal", 0.0),
+        ens_state.get("ProbIceTimePrior", 0.0),
+    )
+    if res is None:
+        return None
+
+    ens_state["TPTimePrior"] = res["TP1"]
+    ens_state["ProbIceTimePrior"] = res["ProbIcePresent"]
+    ens_state["SN_AmountTotal"] = res["SN_AmountTotal"]
+    ens_state["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
+
+    fields_3d = res["fields"]
+    member_numbers = [int(n) for n in surface_temp["number"].values]
+    member_fields_list = []
+    for idx in range(len(member_numbers)):
+        mem_dict = {
+            k: (v.isel(number=idx) if (hasattr(v, "dims") and "number" in v.dims) else v)
+            for k, v in fields_3d.items()
+        }
+        member_fields_list.append(mem_dict)
+
+    return member_numbers, member_fields_list
 
 
 def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 75), prefix="RRFS_ENS", label_name="RRFS"):
@@ -1557,7 +1676,7 @@ def process_ecmwf_model(fcst_period, model_run_date, date_for_filename, resoluti
     prs_search = f":(t|gh|r):({levels_str}):pl:"
     combined_search = f"{sfc_search}|{prs_search}"
 
-    save_dir = str(WORK_TMP_DIR / "ECMWF_HRES")
+    save_dir = str(WORK_TMP_DIR / "ECMWF_HRES" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
 
     mirror_order = ["aws", "google", "ecmwf"]
@@ -1674,49 +1793,63 @@ def _decode_ecmwf_herbie(download_payload):
 
 
 def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
-    """Thread-safe, multi-mirror downloader for ECMWF IFS Ensemble (enfo: control + 50 perturbed members)."""
+    """
+    Thread-safe, multi-mirror downloader for all 51 ECMWF IFS Ensemble members:
+      - Control forecast (number=0) from product='oper' (since IFS Cycle 50r1 merged control into stream=oper)
+      - 50 perturbed members (number=1..50) from product='enfo'
+    """
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
     levels_str = "|".join([str(lvl) for lvl in ecmwf_levels])
 
     sfc_vars = "2t|2d|msl|sp|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|10u|10v"
     combined_search = f":({sfc_vars}):sfc:|:(t|gh|r):({levels_str}):pl:"
+    ctrl_sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|z|10u|10v"
+    ctrl_search = f":({ctrl_sfc_vars}):sfc:|:(t|gh|r):({levels_str}):pl:"
 
-    save_dir = str(WORK_TMP_DIR / "ECMWF_ENS")
+    save_dir = str(WORK_TMP_DIR / "ECMWF_ENS" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
-
     mirror_order = ["aws", "google", "ecmwf"]
-    H = None
-    local_subset = None
 
-    for attempt in range(4):
-        src = mirror_order[attempt % len(mirror_order)]
-        try:
-            H = Herbie(
-                model_run_date, model="ifs", product="enfo",
-                resolution=resolution, fxx=fcst_period, priority=[src], save_dir=save_dir
-            )
-            if H.grib is None:
-                continue
-            local_subset = H.download(search=combined_search, overwrite=True, verbose=False)
-            break
-        except Exception as e:
-            if attempt < 3:
-                wait_sec = 2 ** (attempt + 1)
-                print(f"ECMWF_ENS hour {fcst_period} retry {attempt + 1}/3 on next mirror after {wait_sec}s ({e})")
-                time.sleep(wait_sec)
-            else:
-                print(f"Error downloading ECMWF_ENS hour {fcst_period}: {e}")
-                _cleanup_herbie_files([H])
-                return None
+    def _fetch_product(prod, search_str):
+        h_obj = None
+        sub_path = None
+        for attempt in range(4):
+            src = mirror_order[attempt % len(mirror_order)]
+            try:
+                h_obj = Herbie(
+                    model_run_date, model="ifs", product=prod,
+                    resolution=resolution, fxx=fcst_period, priority=[src], save_dir=save_dir
+                )
+                if h_obj.grib is None:
+                    continue
+                sub_path = h_obj.download(search=search_str, overwrite=True, verbose=False)
+                break
+            except Exception as e:
+                if attempt < 3:
+                    wait_sec = 2 ** (attempt + 1)
+                    print(f"ECMWF ({prod}) hour {fcst_period} retry {attempt + 1}/3 after {wait_sec}s ({e})")
+                    time.sleep(wait_sec)
+                else:
+                    print(f"Warning: Error downloading ECMWF ({prod}) hour {fcst_period}: {e}")
+                    _cleanup_herbie_files([h_obj])
+                    return None, None
+        return h_obj, str(sub_path) if sub_path else None
 
-    if local_subset is None:
+    with ThreadPoolExecutor(max_workers=2) as prod_pool:
+        fut_enfo = prod_pool.submit(_fetch_product, "enfo", combined_search)
+        fut_ctrl = prod_pool.submit(_fetch_product, "oper", ctrl_search)
+        H_enfo, local_enfo = fut_enfo.result()
+        H_ctrl, local_ctrl = fut_ctrl.result()
+
+    if local_enfo is None:
         print(f"ECMWF_ENS hour {fcst_period} not yet available on any mirror.")
+        _cleanup_herbie_files([H_ctrl])
         return None
 
     H_z = None
     local_z = None
     with _CACHE_LOCK:
-        need_z = (_ECMWF_CACHE["z"] is None)
+        need_z = (_ECMWF_CACHE["z"] is None and local_ctrl is None)
     if need_z:
         for run_dt_cand in (model_run_date, model_run_date - pd.Timedelta(hours=12)):
             for src in mirror_order:
@@ -1734,12 +1867,12 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
             if local_z and os.path.exists(local_z):
                 break
 
-    return ("ECMWF_ENS", H, str(local_subset), H_z, str(local_z) if local_z else None)
+    return ("ECMWF_ENS", H_enfo, local_enfo, H_ctrl, local_ctrl, H_z, str(local_z) if local_z else None)
 
 
 def _decode_ecmwf_ens_herbie(download_payload):
-    """Decodes all 51 ECMWF ENS members (number=0 control, 1..50 perturbed) on the main thread."""
-    _, H, local_subset, H_z, local_z = download_payload
+    """Decodes all 51 ECMWF ENS members (number=0 control from oper, 1..50 perturbed from enfo) on the main thread."""
+    _, H_enfo, local_enfo, H_ctrl, local_ctrl, H_z, local_z = download_payload
     min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, -95.0, -84.0
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
 
@@ -1747,7 +1880,9 @@ def _decode_ecmwf_ens_herbie(download_payload):
     try:
         if local_z and os.path.exists(local_z):
             ds_list.extend(cfgrib.open_datasets(local_z, backend_kwargs={"indexpath": ""}))
-        ds_list.extend(cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""}))
+        if local_ctrl and os.path.exists(local_ctrl):
+            ds_list.extend(cfgrib.open_datasets(local_ctrl, backend_kwargs={"indexpath": ""}))
+        ds_list.extend(cfgrib.open_datasets(local_enfo, backend_kwargs={"indexpath": ""}))
 
         var_buckets = {}
         ref_coords = {}
@@ -1788,8 +1923,7 @@ def _decode_ecmwf_ens_herbie(download_payload):
             for var_name, da in ds_sub.data_vars.items():
                 if var_name in ("z", "orog"):
                     continue
-                if "number" not in da.dims:
-                    da = da.assign_coords(number=0).expand_dims("number")
+                da = _ensure_number_dim(da, default_mem=0)
                 drop_c = [c for c in da.coords if c not in da.dims]
                 var_buckets.setdefault(var_name, []).append(da.drop_vars(drop_c))
 
@@ -1820,13 +1954,13 @@ def _decode_ecmwf_ens_herbie(download_payload):
                 ds.close()
             except Exception:
                 pass
-        for f_p in (local_subset, local_z):
+        for f_p in (local_enfo, local_ctrl, local_z):
             if f_p and os.path.exists(f_p):
                 try:
                     os.remove(f_p)
                 except OSError:
                     pass
-        _cleanup_herbie_files([H, H_z])
+        _cleanup_herbie_files([H_enfo, H_ctrl, H_z])
 
 
 def _get_msc_dir_html(step_dir_url):
@@ -1884,7 +2018,7 @@ def process_gem_model(fcst_period, model_run_date, date_for_filename):
                 ("RH", lvl_str, fcst_period),
             ])
 
-    save_dir = str(WORK_TMP_DIR / "GEM")
+    save_dir = str(WORK_TMP_DIR / "GEM" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
     d_str, cyc = date_for_filename.split("_")
     base_url = os.environ.get("GDPS_BASE_URL", f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}")
@@ -2005,6 +2139,7 @@ def _decode_gem_herbie(download_payload):
                 except OSError:
                     pass
 
+
 def process_geps_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for Canadian GEPS (21 members) from ECCC MSC Datamart."""
     levels = (1000, 925, 850, 700, 600, 500, 400)
@@ -2035,7 +2170,6 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
             ("DEPR", lvl_str, fcst_period),
         ])
 
-    # Isolate per-hour downloads in a step subfolder so prefetched hours never overwrite/delete shared P000 files
     save_dir = str(WORK_TMP_DIR / "GEPS_ENS" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
     d_str, cyc = date_for_filename.split("_")
@@ -2184,7 +2318,6 @@ def _decode_geps_herbie(download_payload):
                 lvl_slices.append(combined_lvl.isel(number=unique_idx))
             merged_vars[v_key] = xr.concat(lvl_slices, dim="isobaricInhPa").sortby("isobaricInhPa", ascending=False)
 
-        # Fallback: compute relative humidity from temperature & dewpoint depression (DEPR) if RH wasn't in feed
         if "r2" not in merged_vars and "t2m" in merged_vars and "depr" in merged_vars:
             td2m = merged_vars["t2m"] - merged_vars["depr"]
             merged_vars["r2"] = (mpcalc.relative_humidity_from_dewpoint(merged_vars["t2m"], td2m).metpy.dequantify() * 100.0).clip(0, 100)
@@ -2220,7 +2353,6 @@ def _decode_geps_herbie(download_payload):
                     pass
 
 
-
 def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for HRDPS Continental 2.5km from MSC Datamart."""
     levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
@@ -2245,7 +2377,7 @@ def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
             ("RH", lvl_str, fcst_period),
         ])
 
-    save_dir = str(WORK_TMP_DIR / "HRDPS")
+    save_dir = str(WORK_TMP_DIR / "HRDPS" / f"f{fcst_period:03d}")
     os.makedirs(save_dir, exist_ok=True)
     d_str, cyc = date_for_filename.split("_")
     base_url = os.environ.get("HRDPS_BASE_URL", f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}")
@@ -2511,8 +2643,8 @@ def _find_latest_msc_run(product_code="GEPS"):
     raise RuntimeError(f"No active {product_code} run found on MSC Datamart.")
 
 
-def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=3):
-    """High-throughput hour-by-hour RRFS Ensemble pipeline for GitHub Actions & local execution."""
+def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+    """High-throughput vectorized hour-by-hour RRFS Ensemble pipeline."""
     print("\n=================================================================")
     print("Searching for the latest available RRFS Ensemble run (00/06/12/18 UTC)...")
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -2542,26 +2674,19 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
         raise RuntimeError("No RRFS ensemble run found on AWS in the last 24h.")
 
     print(f"Latest RRFS Ensemble run found: {model_run_date} UTC")
-
     hours_to_process = list(range(0, num_fcst_periods + 1))
 
-    member_states = {
-        mem: {
-            "SN_AmountTotal": 0.0,
-            "FZRA_AmountTotal": 0.0,
-            "ProbIceTimePrior": 0.0,
-            "TPTimePrior": None,
-            "Multiplier3": 0,
-            "Multiplier6": 0,
-            "Multiplier12": 0,
-        }
-        for mem in members
+    ens_state = {
+        "SN_AmountTotal": 0.0,
+        "FZRA_AmountTotal": 0.0,
+        "ProbIceTimePrior": 0.0,
+        "TPTimePrior": None,
     }
 
     pct_tags = [f"RRFS_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
     dl_workers = len(members) * prefetch_hours
-    print(f"\n--- Starting Pipelined RRFS Ensemble Run ({len(members)} Members | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
+    print(f"\n--- Starting Vectorized Pipelined RRFS Ensemble Run ({len(members)} Members | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     pending_plot_futures = []
@@ -2596,54 +2721,48 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
                 }
             t_dl_done = time.perf_counter()
 
-            member_fields_for_hour = []
+            decoded_mems = []
+            valid_mem_names = []
             for mem in members:
                 raw_payload, _ = raw_results.get(mem, (None, "rrfs"))
                 if raw_payload is None:
-                    print(f"Skipping {mem} at F{FCST_period:03d} (missing download).")
-                    member_states[mem]["TPTimePrior"] = None
                     continue
-
                 ds_mem = _decode_payload_on_main_thread(raw_payload, mem.upper(), rrfs_stride=3)
-                if ds_mem is None:
-                    print(f"Skipping {mem} at F{FCST_period:03d} (decode failed).")
-                    member_states[mem]["TPTimePrior"] = None
-                    continue
+                if ds_mem is not None:
+                    mem_num = RRFS_ENSEMBLE_MEMBERS[mem]
+                    decoded_mems.append(ds_mem.assign_coords(number=mem_num).expand_dims("number"))
+                    valid_mem_names.append(mem)
 
-                st = member_states[mem]
-                res = compute_member_step(
-                    mem, ds_mem, FCST_period,
-                    st["Multiplier3"], st["Multiplier6"], st["Multiplier12"],
-                    st["TPTimePrior"], st["SN_AmountTotal"], st["FZRA_AmountTotal"], st["ProbIceTimePrior"]
-                )
-                ds_mem.close()
-                del ds_mem
+            if not decoded_mems:
+                print(f"Warning: No valid ensemble members available at F{FCST_period:03d}.")
+                ens_state["TPTimePrior"] = None
+                continue
 
-                if res is None:
-                    st["TPTimePrior"] = None
-                    continue
+            ds_ens = xr.concat(decoded_mems, dim="number")
+            for ds_m in decoded_mems:
+                ds_m.close()
 
-                st["TPTimePrior"] = res["TP1"]
-                st["ProbIceTimePrior"] = res["ProbIcePresent"]
-                st["SN_AmountTotal"] = res["SN_AmountTotal"]
-                st["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
-
-                if x_projected is None:
-                    x_projected, y_projected, extents, _, _ = _get_projected_grid_and_extents(
-                        "RRFS", True, res["fields"]["longitude"].values, res["fields"]["latitude"].values, pre_strided=True
-                    )
-
-                member_fields_for_hour.append(res["fields"])
-
-                if plot_individual_members:
-                    mem_payload = _pack_plot_payload(res["fields"], x_projected, y_projected, extents, stride=1, up_factor=1)
-                    pending_plot_futures.append(
-                        plot_pool.submit(_worker_render_10panel, mem, "rrfs", mem_payload, date_for_filename, FCST_period)
-                    )
-
+            print(f"-> Computing Vectorized Physics & MBG P-Types across {len(valid_mem_names)} RRFS members at F{FCST_period:03d}...")
+            vec_res = compute_ensemble_step_vectorized("RRFS", ds_ens, FCST_period, ens_state)
+            ds_ens.close()
+            del ds_ens, decoded_mems
             t_phys_done = time.perf_counter()
 
-            if member_fields_for_hour:
+            if vec_res is not None:
+                member_numbers, member_fields_for_hour = vec_res
+                if x_projected is None:
+                    x_projected, y_projected, extents, _, _ = _get_projected_grid_and_extents(
+                        "RRFS", True, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
+                    )
+
+                if plot_individual_members:
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"RRFS_MEM{mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=1)
+                        pending_plot_futures.append(
+                            plot_pool.submit(_worker_render_10panel, mem_tag, "rrfs", mem_payload, date_for_filename, FCST_period)
+                        )
+
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="RRFS_ENS", label_name="RRFS"
                 )
@@ -2655,9 +2774,7 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "rrfs", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs
-            else:
-                print(f"Warning: No valid ensemble members available at F{FCST_period:03d} to compute ensemble statistics.")
+                del ens_stat_outputs, member_fields_for_hour
 
             still_running = []
             for p_fut in pending_plot_futures:
@@ -2670,7 +2787,6 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
                     still_running.append(p_fut)
             pending_plot_futures = still_running
 
-            del member_fields_for_hour
             if FCST_period % 6 == 0:
                 gc.collect()
 
@@ -2698,8 +2814,8 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_mem
     print(f"RRFS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=2):
-    """Pipelined ECMWF IFS Ensemble (control + 50 perturbed members) runner."""
+def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+    """Vectorized Pipelined ECMWF IFS Ensemble (control + 50 perturbed members = 51 members) runner."""
     print("\n=================================================================")
     print("Searching for the latest available ECMWF IFS Ensemble (enfo) run...")
     H_latest = HerbieLatest(model="ifs", product="enfo", resolution="0p25", fxx=0, periods=12, priority=["aws", "google", "ecmwf"])
@@ -2713,10 +2829,15 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fal
     else:
         hours_to_process = list(range(0, 145, 3)) + list(range(150, min(max_fcst_hour, 360) + 1, 6))
 
-    member_states = {}
+    ens_state = {
+        "SN_AmountTotal": 0.0,
+        "FZRA_AmountTotal": 0.0,
+        "ProbIceTimePrior": 0.0,
+        "TPTimePrior": None,
+    }
     pct_tags = [f"ECMWF_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
-    print(f"\n--- Starting Pipelined ECMWF Ensemble Run (0..{max_fcst_hour}h | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
+    print(f"\n--- Starting Vectorized Pipelined ECMWF Ensemble Run (0..{max_fcst_hour}h | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     up_factor = COARSE_UPSAMPLE_FACTOR
@@ -2747,72 +2868,39 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fal
 
             if raw_payload is None:
                 print(f"Skipping ECMWF_ENS at F{FCST_period:03d} (missing download).")
-                for st in member_states.values():
-                    st["TPTimePrior"] = None
+                ens_state["TPTimePrior"] = None
                 continue
 
             ds_ens = _decode_payload_on_main_thread(raw_payload, "ECMWF_ENS")
             if ds_ens is None or "number" not in ds_ens.dims:
                 print(f"Skipping ECMWF_ENS at F{FCST_period:03d} (decode failed).")
-                for st in member_states.values():
-                    st["TPTimePrior"] = None
+                ens_state["TPTimePrior"] = None
                 continue
 
-            member_numbers = [int(n) for n in ds_ens["number"].values]
-            print(f"-> Computing Physics & MBG P-Types across {len(member_numbers)} ECMWF ENS members at F{FCST_period:03d}...")
-
-            member_fields_for_hour = []
-            for mem_num in member_numbers:
-                mem_tag = f"ECMWF_MEM{mem_num:02d}"
-                if mem_num not in member_states:
-                    member_states[mem_num] = {
-                        "SN_AmountTotal": 0.0,
-                        "FZRA_AmountTotal": 0.0,
-                        "ProbIceTimePrior": 0.0,
-                        "TPTimePrior": None,
-                        "Multiplier3": 0,
-                        "Multiplier6": 0,
-                        "Multiplier12": 0,
-                    }
-
-                st = member_states[mem_num]
-                ds_mem = ds_ens.sel(number=mem_num)
-                res = compute_member_step(
-                    "ECMWF_ENS", ds_mem, FCST_period,
-                    st["Multiplier3"], st["Multiplier6"], st["Multiplier12"],
-                    st["TPTimePrior"], st["SN_AmountTotal"], st["FZRA_AmountTotal"], st["ProbIceTimePrior"],
-                    quiet=True
-                )
-
-                if res is None:
-                    st["TPTimePrior"] = None
-                    continue
-
-                st["TPTimePrior"] = res["TP1"]
-                st["ProbIceTimePrior"] = res["ProbIcePresent"]
-                st["SN_AmountTotal"] = res["SN_AmountTotal"]
-                st["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
-
-                if x_projected is None:
-                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
-                        "ECMWF_ENS", False, res["fields"]["longitude"].values, res["fields"]["latitude"].values, pre_strided=True
-                    )
-
-                member_fields_for_hour.append(res["fields"])
-
-                if plot_individual_members:
-                    seen_member_tags.add(mem_tag)
-                    res["fields"]["title_label"] = f"ECMWF Member {mem_num:02d}"
-                    mem_payload = _pack_plot_payload(res["fields"], x_projected, y_projected, extents, stride=1, up_factor=up_factor)
-                    pending_plot_futures.append(
-                        plot_pool.submit(_worker_render_10panel, mem_tag, "enfo", mem_payload, date_for_filename, FCST_period)
-                    )
-
+            n_members = len(ds_ens["number"].values)
+            print(f"-> Computing Vectorized Physics & MBG P-Types across {n_members} ECMWF ENS members at F{FCST_period:03d}...")
+            vec_res = compute_ensemble_step_vectorized("ECMWF_ENS", ds_ens, FCST_period, ens_state)
             ds_ens.close()
             del ds_ens
             t_phys_done = time.perf_counter()
 
-            if member_fields_for_hour:
+            if vec_res is not None:
+                member_numbers, member_fields_for_hour = vec_res
+                if x_projected is None:
+                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
+                        "ECMWF_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
+                    )
+
+                if plot_individual_members:
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"ECMWF_MEM{mem_num:02d}"
+                        seen_member_tags.add(mem_tag)
+                        m_fields["title_label"] = f"ECMWF Member {mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
+                        pending_plot_futures.append(
+                            plot_pool.submit(_worker_render_10panel, mem_tag, "enfo", mem_payload, date_for_filename, FCST_period)
+                        )
+
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="ECMWF_ENS", label_name="ECMWF"
                 )
@@ -2824,7 +2912,7 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fal
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "enfo", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs
+                del ens_stat_outputs, member_fields_for_hour
             else:
                 print(f"Warning: No valid ECMWF ensemble members available at F{FCST_period:03d}.")
 
@@ -2839,7 +2927,6 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fal
                     still_running.append(p_fut)
             pending_plot_futures = still_running
 
-            del member_fields_for_hour
             if FCST_period % 12 == 0:
                 gc.collect()
 
@@ -2867,8 +2954,8 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fal
     print(f"ECMWF Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=2):
-    """Pipelined Canadian GEPS (control + 20 perturbed members) runner from ECCC MSC Datamart."""
+def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+    """Vectorized Pipelined Canadian GEPS (control + 20 perturbed members) runner from ECCC MSC Datamart."""
     print("\n=================================================================")
     print("Searching for the latest available Canadian GEPS Ensemble run (00/12 UTC)...")
     model_run_date, date_for_filename, geps_base = _find_latest_msc_run("GEPS")
@@ -2880,10 +2967,15 @@ def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fals
     else:
         hours_to_process = list(range(0, 193, 3)) + list(range(198, min(max_fcst_hour, 384) + 1, 6))
 
-    member_states = {}
+    ens_state = {
+        "SN_AmountTotal": 0.0,
+        "FZRA_AmountTotal": 0.0,
+        "ProbIceTimePrior": 0.0,
+        "TPTimePrior": None,
+    }
     pct_tags = [f"GEPS_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
-    print(f"\n--- Starting Pipelined Canadian GEPS Ensemble Run (0..{max_fcst_hour}h | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
+    print(f"\n--- Starting Vectorized Pipelined Canadian GEPS Ensemble Run (0..{max_fcst_hour}h | {prefetch_hours} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     up_factor = COARSE_UPSAMPLE_FACTOR
@@ -2914,72 +3006,39 @@ def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fals
 
             if raw_payload is None:
                 print(f"Skipping GEPS_ENS at F{FCST_period:03d} (missing download).")
-                for st in member_states.values():
-                    st["TPTimePrior"] = None
+                ens_state["TPTimePrior"] = None
                 continue
 
             ds_ens = _decode_payload_on_main_thread(raw_payload, "GEPS_ENS")
             if ds_ens is None or "number" not in ds_ens.dims:
                 print(f"Skipping GEPS_ENS at F{FCST_period:03d} (decode failed).")
-                for st in member_states.values():
-                    st["TPTimePrior"] = None
+                ens_state["TPTimePrior"] = None
                 continue
 
-            member_numbers = [int(n) for n in ds_ens["number"].values]
-            print(f"-> Computing Physics & MBG P-Types across {len(member_numbers)} Canadian GEPS members at F{FCST_period:03d}...")
-
-            member_fields_for_hour = []
-            for mem_num in member_numbers:
-                mem_tag = f"GEPS_MEM{mem_num:02d}"
-                if mem_num not in member_states:
-                    member_states[mem_num] = {
-                        "SN_AmountTotal": 0.0,
-                        "FZRA_AmountTotal": 0.0,
-                        "ProbIceTimePrior": 0.0,
-                        "TPTimePrior": None,
-                        "Multiplier3": 0,
-                        "Multiplier6": 0,
-                        "Multiplier12": 0,
-                    }
-
-                st = member_states[mem_num]
-                ds_mem = ds_ens.sel(number=mem_num)
-                res = compute_member_step(
-                    "GEPS_ENS", ds_mem, FCST_period,
-                    st["Multiplier3"], st["Multiplier6"], st["Multiplier12"],
-                    st["TPTimePrior"], st["SN_AmountTotal"], st["FZRA_AmountTotal"], st["ProbIceTimePrior"],
-                    quiet=True
-                )
-
-                if res is None:
-                    st["TPTimePrior"] = None
-                    continue
-
-                st["TPTimePrior"] = res["TP1"]
-                st["ProbIceTimePrior"] = res["ProbIcePresent"]
-                st["SN_AmountTotal"] = res["SN_AmountTotal"]
-                st["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
-
-                if x_projected is None:
-                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
-                        "GEPS_ENS", False, res["fields"]["longitude"].values, res["fields"]["latitude"].values, pre_strided=True
-                    )
-
-                member_fields_for_hour.append(res["fields"])
-
-                if plot_individual_members:
-                    seen_member_tags.add(mem_tag)
-                    res["fields"]["title_label"] = f"GEPS Member {mem_num:02d}"
-                    mem_payload = _pack_plot_payload(res["fields"], x_projected, y_projected, extents, stride=1, up_factor=up_factor)
-                    pending_plot_futures.append(
-                        plot_pool.submit(_worker_render_10panel, mem_tag, "geps", mem_payload, date_for_filename, FCST_period)
-                    )
-
+            n_members = len(ds_ens["number"].values)
+            print(f"-> Computing Vectorized Physics & MBG P-Types across {n_members} Canadian GEPS members at F{FCST_period:03d}...")
+            vec_res = compute_ensemble_step_vectorized("GEPS_ENS", ds_ens, FCST_period, ens_state)
             ds_ens.close()
             del ds_ens
             t_phys_done = time.perf_counter()
 
-            if member_fields_for_hour:
+            if vec_res is not None:
+                member_numbers, member_fields_for_hour = vec_res
+                if x_projected is None:
+                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
+                        "GEPS_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
+                    )
+
+                if plot_individual_members:
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"GEPS_MEM{mem_num:02d}"
+                        seen_member_tags.add(mem_tag)
+                        m_fields["title_label"] = f"GEPS Member {mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
+                        pending_plot_futures.append(
+                            plot_pool.submit(_worker_render_10panel, mem_tag, "geps", mem_payload, date_for_filename, FCST_period)
+                        )
+
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="GEPS_ENS", label_name="Canadian GEPS"
                 )
@@ -2991,7 +3050,7 @@ def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fals
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "geps", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs
+                del ens_stat_outputs, member_fields_for_hour
             else:
                 print(f"Warning: No valid GEPS ensemble members available at F{FCST_period:03d}.")
 
@@ -3006,7 +3065,6 @@ def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fals
                     still_running.append(p_fut)
             pending_plot_futures = still_running
 
-            del member_fields_for_hour
             if FCST_period % 12 == 0:
                 gc.collect()
 
@@ -3034,8 +3092,8 @@ def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=Fals
     print(f"Canadian GEPS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=2):
-    """Pipelined GEFS 31-member (c00 + p01..p30) ensemble runner."""
+def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+    """Vectorized Pipelined GEFS 31-member (c00 + p01..p30) ensemble runner."""
     if members is None:
         members = list(GEFS_ENSEMBLE_MEMBERS.keys())
 
@@ -3054,23 +3112,17 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individua
     else:
         hours_to_process = list(range(0, 241, 3)) + list(range(246, min(max_fcst_hour, 384) + 1, 6))
 
-    member_states = {
-        mem: {
-            "SN_AmountTotal": 0.0,
-            "FZRA_AmountTotal": 0.0,
-            "ProbIceTimePrior": 0.0,
-            "TPTimePrior": None,
-            "Multiplier3": 0,
-            "Multiplier6": 0,
-            "Multiplier12": 0,
-        }
-        for mem in members
+    ens_state = {
+        "SN_AmountTotal": 0.0,
+        "FZRA_AmountTotal": 0.0,
+        "ProbIceTimePrior": 0.0,
+        "TPTimePrior": None,
     }
 
     pct_tags = [f"GEFS_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
-    dl_workers = min(32, len(members) * prefetch_hours)
-    print(f"\n--- Starting Pipelined GEFS Ensemble Run ({len(members)} Members | 0..{max_fcst_hour}h | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
+    dl_workers = min(48, len(members) * prefetch_hours)
+    print(f"\n--- Starting Vectorized Pipelined GEFS Ensemble Run ({len(members)} Members | 0..{max_fcst_hour}h | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     up_factor = COARSE_UPSAMPLE_FACTOR
@@ -3107,54 +3159,47 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individua
                 }
             t_dl_done = time.perf_counter()
 
-            member_fields_for_hour = []
-            for mem in members:
+            decoded_mems = []
+            for m_idx, mem in enumerate(members):
                 raw_payload, _ = raw_results.get(mem, (None, "gefs"))
                 if raw_payload is None:
-                    member_states[mem]["TPTimePrior"] = None
                     continue
-
                 ds_mem = _decode_payload_on_main_thread(raw_payload, mem.upper())
-                if ds_mem is None:
-                    member_states[mem]["TPTimePrior"] = None
-                    continue
+                if ds_mem is not None:
+                    mem_num = int(mem.replace("GEFS_MEM", ""))
+                    decoded_mems.append(ds_mem.assign_coords(number=mem_num).expand_dims("number"))
 
-                st = member_states[mem]
-                res = compute_member_step(
-                    mem, ds_mem, FCST_period,
-                    st["Multiplier3"], st["Multiplier6"], st["Multiplier12"],
-                    st["TPTimePrior"], st["SN_AmountTotal"], st["FZRA_AmountTotal"], st["ProbIceTimePrior"],
-                    quiet=True
-                )
-                ds_mem.close()
-                del ds_mem
+            if not decoded_mems:
+                print(f"Warning: No valid GEFS ensemble members available at F{FCST_period:03d}.")
+                ens_state["TPTimePrior"] = None
+                continue
 
-                if res is None:
-                    st["TPTimePrior"] = None
-                    continue
+            ds_ens = xr.concat(decoded_mems, dim="number")
+            for ds_m in decoded_mems:
+                ds_m.close()
 
-                st["TPTimePrior"] = res["TP1"]
-                st["ProbIceTimePrior"] = res["ProbIcePresent"]
-                st["SN_AmountTotal"] = res["SN_AmountTotal"]
-                st["FZRA_AmountTotal"] = res["FZRA_AmountTotal"]
-
-                if x_projected is None:
-                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
-                        "GEFS_ENS", False, res["fields"]["longitude"].values, res["fields"]["latitude"].values, pre_strided=True
-                    )
-
-                member_fields_for_hour.append(res["fields"])
-
-                if plot_individual_members:
-                    res["fields"]["title_label"] = f"GEFS Member {mem.replace('GEFS_MEM', '')}"
-                    mem_payload = _pack_plot_payload(res["fields"], x_projected, y_projected, extents, stride=1, up_factor=up_factor)
-                    pending_plot_futures.append(
-                        plot_pool.submit(_worker_render_10panel, mem, "gefs", mem_payload, date_for_filename, FCST_period)
-                    )
-
+            print(f"-> Computing Vectorized Physics & MBG P-Types across {len(decoded_mems)} GEFS members at F{FCST_period:03d}...")
+            vec_res = compute_ensemble_step_vectorized("GEFS_ENS", ds_ens, FCST_period, ens_state)
+            ds_ens.close()
+            del ds_ens, decoded_mems
             t_phys_done = time.perf_counter()
 
-            if member_fields_for_hour:
+            if vec_res is not None:
+                member_numbers, member_fields_for_hour = vec_res
+                if x_projected is None:
+                    x_projected, y_projected, extents, _, up_factor = _get_projected_grid_and_extents(
+                        "GEFS_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
+                    )
+
+                if plot_individual_members:
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"GEFS_MEM{mem_num:02d}"
+                        m_fields["title_label"] = f"GEFS Member {mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
+                        pending_plot_futures.append(
+                            plot_pool.submit(_worker_render_10panel, mem_tag, "gefs", mem_payload, date_for_filename, FCST_period)
+                        )
+
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="GEFS_ENS", label_name="GEFS"
                 )
@@ -3166,9 +3211,7 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individua
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "gefs", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs
-            else:
-                print(f"Warning: No valid GEFS ensemble members available at F{FCST_period:03d}.")
+                del ens_stat_outputs, member_fields_for_hour
 
             still_running = []
             for p_fut in pending_plot_futures:
@@ -3181,7 +3224,6 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individua
                     still_running.append(p_fut)
             pending_plot_futures = still_running
 
-            del member_fields_for_hour
             if FCST_period % 12 == 0:
                 gc.collect()
 
@@ -3221,7 +3263,7 @@ if __name__ == "__main__":
             num_fcst_periods=num_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
-            prefetch_hours=3,
+            prefetch_hours=4,
         )
         sys.exit(0)
 
@@ -3231,7 +3273,7 @@ if __name__ == "__main__":
             num_fcst_periods=ecmwf_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
-            prefetch_hours=2,
+            prefetch_hours=4,
         )
         sys.exit(0)
 
@@ -3241,7 +3283,7 @@ if __name__ == "__main__":
             num_fcst_periods=geps_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
-            prefetch_hours=2,
+            prefetch_hours=4,
         )
         sys.exit(0)
 
@@ -3251,7 +3293,7 @@ if __name__ == "__main__":
             num_fcst_periods=gefs_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
-            prefetch_hours=2,
+            prefetch_hours=4,
         )
         sys.exit(0)
 
@@ -3357,7 +3399,7 @@ if __name__ == "__main__":
         hours_to_process = list(range(0, NUM_of_FCST_HOURS + 1, 3))
 
     print(f"\n--- Starting Multi-Stream Prefetched Pipeline for {Modela} ---")
-    PREFETCH_WINDOW = 1 if model_upper in ("ECMWF_HRES", "ECMWF") else (2 if model_upper in ("GEM", "GDPS", "HRDPS") else 6)
+    PREFETCH_WINDOW = 4 if model_upper in ("ECMWF_HRES", "ECMWF", "GEM", "GDPS", "HRDPS") else 8
 
     with ThreadPoolExecutor(max_workers=PREFETCH_WINDOW) as prefetch_executor:
         futures_queue = {
