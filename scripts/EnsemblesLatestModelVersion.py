@@ -2005,54 +2005,41 @@ def _decode_gem_herbie(download_payload):
                 except OSError:
                     pass
 
-
 def process_geps_model(fcst_period, model_run_date, date_for_filename):
-    """Parallelized, retry-verified downloader for Canadian GEPS (21 members) from MSC Datamart."""
+    """Parallelized, retry-verified downloader for Canadian GEPS (21 members) from ECCC MSC Datamart."""
     levels = (1000, 925, 850, 700, 600, 500, 400)
-    use_long = os.environ.get("ECCC_GEPS_USE_LONG_NAMES", "0") == "1"
 
     with _CACHE_LOCK:
         need_orog = (_GEPS_CACHE["orog"] is None)
 
-    if use_long:
-        requests_list = [
-            ("AirTemp", "AGL-2m", fcst_period), ("RelativeHumidity", "AGL-2m", fcst_period),
-            ("Pressure", "MSL", fcst_period), ("Pressure", "Sfc", fcst_period),
-            ("WindU", "AGL-10m", fcst_period), ("WindV", "AGL-10m", fcst_period),
-        ]
-        if need_orog:
-            requests_list.append(("GeopotentialHeight", "Sfc", 0))
-        if fcst_period > 0:
-            requests_list.append(("Precip-Accum", "Sfc", fcst_period))
-        for lvl in levels:
-            lvl_str = f"IsbL-{lvl:04d}"
-            requests_list.extend([
-                ("AirTemp", lvl_str, fcst_period),
-                ("GeopotentialHeight", lvl_str, fcst_period),
-                ("RelativeHumidity", lvl_str, fcst_period),
-            ])
-    else:
-        requests_list = [
-            ("TMP", "AGL-2m", fcst_period), ("RH", "AGL-2m", fcst_period),
-            ("PRMSL", "MSL", fcst_period), ("PRES", "Sfc", fcst_period),
-            ("UGRD", "AGL-10m", fcst_period), ("VGRD", "AGL-10m", fcst_period),
-        ]
-        if need_orog:
-            requests_list.append(("HGT", "Sfc", 0))
-        if fcst_period > 0:
-            requests_list.append(("APCP", "Sfc", fcst_period))
-        for lvl in levels:
-            lvl_str = f"ISBL_{lvl:04d}"
-            requests_list.extend([
-                ("TMP", lvl_str, fcst_period),
-                ("HGT", lvl_str, fcst_period),
-                ("RH", lvl_str, fcst_period),
-            ])
+    requests_list = [
+        ("TMP", "TGL_2m", fcst_period),
+        ("RH", "TGL_2m", fcst_period),
+        ("DEPR", "TGL_2m", fcst_period),
+        ("PRMSL", "MSL_0", fcst_period),
+        ("PRES", "SFC_0", fcst_period),
+        ("UGRD", "TGL_10m", fcst_period),
+        ("VGRD", "TGL_10m", fcst_period),
+    ]
+    if need_orog:
+        requests_list.append(("HGT", "SFC_0", 0))
+    if fcst_period > 0:
+        requests_list.append(("APCP", "SFC_0", fcst_period))
+
+    for lvl in levels:
+        lvl_str = f"ISBL_{lvl}"
+        requests_list.extend([
+            ("TMP", lvl_str, fcst_period),
+            ("HGT", lvl_str, fcst_period),
+            ("RH", lvl_str, fcst_period),
+            ("DEPR", lvl_str, fcst_period),
+        ])
 
     save_dir = str(WORK_TMP_DIR / "GEPS_ENS")
     os.makedirs(save_dir, exist_ok=True)
-    _, cyc = date_for_filename.split("_")
-    base_url = os.environ.get("GEPS_BASE_URL", f"https://dd.weather.gc.ca/today/model_geps/15km/{cyc}")
+    d_str, cyc = date_for_filename.split("_")
+    run_stamp = f"{d_str}{cyc}"
+    base_url = os.environ.get("GEPS_BASE_URL", f"https://dd.weather.gc.ca/today/ensemble/geps/grib2/raw/{cyc}")
 
     dir_html_cache = {}
     for step_hr in set(r[-1] for r in requests_list):
@@ -2060,8 +2047,7 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
 
     download_tasks = []
     for var_name, lvl_name, step_hr in requests_list:
-        # Matches allmbrs bundle OR per-member GEPS GRIB2 files on MSC Datamart
-        pattern = rf'href="(?:\./)?([^"]*MSC_GEPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
+        pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
         matches = re.findall(pattern, dir_html_cache[step_hr])
         for m_href in sorted(set(matches)):
             grib_name = os.path.basename(m_href)
@@ -2102,13 +2088,12 @@ def _decode_geps_herbie(download_payload):
     min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, -95.0, -84.0
 
     sfc_buckets = {}
-    upper_air_buckets = {"t": {}, "gh": {}, "r": {}}
+    upper_air_buckets = {"t": {}, "gh": {}, "r": {}, "depr": {}}
     ref_coords = {}
 
     try:
         for var_name, lvl_name, local_grib in downloaded_items:
             try:
-                # Parse member index from filename if split per member (e.g., _M000 or _P001), otherwise cfgrib reads 'number' dim
                 mem_match = re.search(r'_[MP](\d{3})(?:_|\.grib2)', os.path.basename(local_grib))
                 file_mem_num = int(mem_match.group(1)) if mem_match else None
 
@@ -2117,12 +2102,15 @@ def _decode_geps_herbie(download_payload):
                     ds = ds_raw.load()
                     ds_raw.close()
 
-                    if var_name in ("GeopotentialHeight", "HGT") and lvl_name == "Sfc":
+                    if var_name == "HGT" and lvl_name == "SFC_0":
                         for v in list(ds.data_vars):
                             ds = ds.rename({v: "orog"})
-                    elif var_name in ("Precip-Accum", "APCP"):
+                    elif var_name == "APCP":
                         for v in list(ds.data_vars):
                             ds = ds.rename({v: "tp"})
+                    elif var_name == "DEPR":
+                        for v in list(ds.data_vars):
+                            ds = ds.rename({v: "depr"})
 
                     if float(ds.longitude.max()) > 180:
                         ds = ds.assign_coords(longitude=(((ds.longitude + 180) % 360) - 180)).sortby("longitude")
@@ -2139,7 +2127,7 @@ def _decode_geps_herbie(download_payload):
                     if "longitude" not in ref_coords and "longitude" in ds_sub.coords:
                         ref_coords["longitude"] = ds_sub.coords["longitude"]
 
-                    if var_name in ("GeopotentialHeight", "HGT") and lvl_name == "Sfc":
+                    if var_name == "HGT" and lvl_name == "SFC_0":
                         with _CACHE_LOCK:
                             if _GEPS_CACHE["orog"] is None:
                                 orog_da = ds_sub["orog"].isel(number=0) if "number" in ds_sub["orog"].dims else ds_sub["orog"]
@@ -2147,10 +2135,9 @@ def _decode_geps_herbie(download_payload):
                                 _GEPS_CACHE["orog"] = orog_da.drop_vars(extra_coords)
                         continue
 
-                    if lvl_name.startswith(("IsbL-", "ISBL_")):
-                        sep = "-" if "-" in lvl_name else "_"
-                        lvl_val = float(lvl_name.split(sep)[-1])
-                        for v_key in ("t", "gh", "r"):
+                    if lvl_name.startswith("ISBL_"):
+                        lvl_val = float(lvl_name.split("_")[-1])
+                        for v_key in ("t", "gh", "r", "depr"):
                             if v_key in ds_sub.data_vars:
                                 da = ds_sub[v_key]
                                 if "number" not in da.dims:
@@ -2186,6 +2173,14 @@ def _decode_geps_herbie(download_payload):
                 lvl_slices.append(combined_lvl.isel(number=unique_idx))
             merged_vars[v_key] = xr.concat(lvl_slices, dim="isobaricInhPa").sortby("isobaricInhPa", ascending=False)
 
+        # Fallback: compute relative humidity from temperature & dewpoint depression (DEPR) if RH wasn't in feed
+        if "r2" not in merged_vars and "t2m" in merged_vars and "depr" in merged_vars:
+            td2m = merged_vars["t2m"] - merged_vars["depr"]
+            merged_vars["r2"] = (mpcalc.relative_humidity_from_dewpoint(merged_vars["t2m"], td2m).metpy.dequantify() * 100.0).clip(0, 100)
+        if "r" not in merged_vars and "t" in merged_vars and "depr" in merged_vars:
+            td_lvl = merged_vars["t"] - merged_vars["depr"]
+            merged_vars["r"] = (mpcalc.relative_humidity_from_dewpoint(merged_vars["t"], td_lvl).metpy.dequantify() * 100.0).clip(0, 100)
+
         with _CACHE_LOCK:
             cached_orog = _GEPS_CACHE["orog"]
         if cached_orog is not None:
@@ -2212,6 +2207,7 @@ def _decode_geps_herbie(download_payload):
                     os.remove(f_p)
                 except OSError:
                     pass
+
 
 
 def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
@@ -2473,7 +2469,7 @@ def _find_latest_msc_run(product_code="GEPS"):
             env_key = "HRDPS_BASE_URL"
             long_flag_key = "ECCC_USE_LONG_NAMES"
         elif product_code == "GEPS":
-            base_root = f"https://dd.weather.gc.ca/today/model_geps/15km/{cyc}/000/"
+            base_root = f"https://dd.weather.gc.ca/today/ensemble/geps/grib2/raw/{cyc}/000/"
             env_key = "GEPS_BASE_URL"
             long_flag_key = "ECCC_GEPS_USE_LONG_NAMES"
         else:
@@ -2484,12 +2480,20 @@ def _find_latest_msc_run(product_code="GEPS"):
         try:
             req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
             html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
-            if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
-                model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                date_for_filename = f"{d_str}_{cyc}"
-                os.environ[env_key] = base_root.replace("/000/", "")
-                os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
-                return model_run_date, date_for_filename, os.environ[env_key]
+            if product_code == "GEPS":
+                if f"{d_str}{cyc}" in html and "CMC_geps-raw_TMP_TGL_2m" in html:
+                    model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                    date_for_filename = f"{d_str}_{cyc}"
+                    os.environ[env_key] = base_root.replace("/000/", "")
+                    os.environ[long_flag_key] = "0"
+                    return model_run_date, date_for_filename, os.environ[env_key]
+            else:
+                if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
+                    model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                    date_for_filename = f"{d_str}_{cyc}"
+                    os.environ[env_key] = base_root.replace("/000/", "")
+                    os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
+                    return model_run_date, date_for_filename, os.environ[env_key]
         except Exception:
             continue
 
