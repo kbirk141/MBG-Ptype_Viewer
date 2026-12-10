@@ -1,0 +1,235 @@
+name: Run All Ensembles & Deterministic Winter Precip
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which model suite to run (all, rrfs, gefs, ecmwf, geps)"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - rrfs
+          - gefs
+          - ecmwf
+          - geps
+      run_deterministic:
+        description: "Also run deterministic model where applicable (RRFS / ECMWF HRES)"
+        required: false
+        default: true
+        type: boolean
+      fcst_periods:
+        description: "Override forecast periods (leave blank for suite defaults: RRFS=60h, others=28 periods/84h)"
+        required: false
+        default: ""
+      plot_members:
+        description: "Also plot individual ensemble members (true/false)"
+        required: false
+        default: "false"
+      cycle:
+        description: "Model cycle to merge (00Z, 06Z, 12Z, 18Z, or auto)"
+        required: false
+        default: "auto"
+
+  schedule:
+    # RRFS & RRFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~2h 43m later)
+    - cron: "59 2,8,14,20 * * *"
+    # GEFS Ensemble & Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
+    - cron: "29 3,9,15,21 * * *"
+    # ECMWF (HRES + ENS)  (00Z, 12Z -> posted ~6h 35m later)
+    - cron: "35 0,6,12,18 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.schedule || github.event.inputs.suite || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  run-ensemble-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: rrfs
+            cron_trigger: "59 2,8,14,20 * * *"
+            det_model: "RRFS"
+            det_script: "RRFSLatestModelVersion.py"
+            ens_model: "RRFS_ENSEMBLE"
+            ens_script: "RRFSEnsembleLatestModelVersion.py"
+            default_periods: "60"
+            mean_dir: "RRFS_ENS_MEAN/rrfs/RRFS_ENS_MEAN_*Z_WinterPrecipAmounts"
+            merge_suffix: "RRFS_ENSEMBLE_Merge.py"
+            cycle_mode: "6h"
+
+          - suite: gefs
+            cron_trigger: "29 3,9,15,21 * * *"
+            det_model: ""
+            det_script: ""
+            ens_model: "GEFS_ENSEMBLE"
+            ens_script: "RRFSEnsembleLatestModelVersion.py"
+            default_periods: "28"
+            mean_dir: "GEFS_ENS_MEAN/gefs/GEFS_ENS_MEAN_*Z_WinterPrecipAmounts"
+            merge_suffix: "GEFS_ENSEMBLE_Merge.py"
+            cycle_mode: "6h"
+
+          - suite: geps
+            cron_trigger: "29 3,9,15,21 * * *"
+            det_model: ""
+            det_script: ""
+            ens_model: "GEPS_ENSEMBLE"
+            ens_script: "RRFSEnsembleLatestModelVersion.py"
+            default_periods: "28"
+            mean_dir: "GEPS_ENS_MEAN/geps/GEPS_ENS_MEAN_*Z_WinterPrecipAmounts"
+            merge_suffix: "GEPS_ENSEMBLE_Merge.py"
+            cycle_mode: "12h"
+
+          - suite: ecmwf
+            cron_trigger: "35 0,6,12,18 * * *"
+            det_model: "ECMWF"
+            det_script: "ECMWF_EnsembleLatestModelVersion.py"
+            ens_model: "ECMWF_ENSEMBLE"
+            ens_script: "RRFSEnsembleLatestModelVersion.py"
+            default_periods: "28"
+            mean_dir: "ECMWF_ENS_MEAN/enfo/ECMWF_ENS_MEAN_*Z_WinterPrecipAmounts"
+            merge_suffix: "EPS_ENSEMBLE_Merge.py"
+            cycle_mode: "12h"           
+
+# Only run matrix legs matching either the active cron schedule or manual workflow_dispatch input
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == matrix.cron_trigger) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == matrix.suite))
+
+    env:
+      PYTHONUNBUFFERED: "1"
+      MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+      MBG_WORK_DIR: /tmp/mbg_work_grib
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. Deterministic Run (RRFS or ECMWF HRES only)
+      - name: Run Deterministic (${{ matrix.det_model }}) & Push
+        if: >-
+          matrix.det_model != '' &&
+          (github.event_name == 'schedule' || inputs.run_deterministic == true)
+        env:
+          MBG_MODEL: ${{ matrix.det_model }}
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || matrix.default_periods }}
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python "${{ matrix.det_script }}"
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update ${{ matrix.det_model }} plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 2. Ensemble Run (RRFS_ENSEMBLE, GEFS_ENSEMBLE, ECMWF_ENSEMBLE, or GEPS_ENSEMBLE)
+      - name: Run Ensemble (${{ matrix.ens_model }}) & Push
+        env:
+          MBG_MODEL: ${{ matrix.ens_model }}
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || matrix.default_periods }}
+          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python "${{ matrix.ens_script }}"
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update ${{ matrix.ens_model }} plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 3. Current-Cycle Ensemble Merge (auto-skips if merge script does not exist)
+      - name: Run Current Cycle Merge (${{ matrix.ens_model }}) & Push
+        env:
+          MBG_MODEL: ${{ matrix.ens_model }}
+          INPUT_CYCLE: ${{ github.event.inputs.cycle || 'auto' }}
+        run: |
+          if [ "$INPUT_CYCLE" = "auto" ]; then
+            LATEST_DIR=$(ls -td public/PlanViewFiles/${{ matrix.mean_dir }} 2>/dev/null | head -n 1 || true)
+            if [ -n "$LATEST_DIR" ]; then
+              CYCLE=$(basename "$LATEST_DIR" | sed -E 's/.*_([0-9]{2}Z)_WinterPrecipAmounts/\1/')
+            elif [ "${{ matrix.cycle_mode }}" = "12h" ]; then
+              UTC_HR=$(date -u +%-H)
+              if [ "$UTC_HR" -ge 6 ] && [ "$UTC_HR" -lt 18 ]; then
+                CYCLE="00Z"
+              else
+                CYCLE="12Z"
+              fi
+            else
+              UTC_HR=$(date -u +%-H)
+              CYCLE_HR=$(( (UTC_HR / 6) * 6 ))
+              CYCLE=$(printf "%02dZ" "$CYCLE_HR")
+            fi
+          else
+            CYCLE="$INPUT_CYCLE"
+          fi
+
+          MERGE_SCRIPT="${CYCLE}${{ matrix.merge_suffix }}"
+          if [ ! -f "scripts/$MERGE_SCRIPT" ]; then
+            echo "No merge script scripts/$MERGE_SCRIPT found; skipping merge step."
+            exit 0
+          fi
+
+          echo "Detected current run cycle: $CYCLE -> Running $MERGE_SCRIPT"
+          cd scripts
+          micromamba run -n mbg-weather python "$MERGE_SCRIPT"
+          cd ..
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined ${CYCLE} ${{ matrix.ens_model }} PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
