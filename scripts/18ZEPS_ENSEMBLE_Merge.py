@@ -1,5 +1,7 @@
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
@@ -10,7 +12,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Define models, filename templates, and forecast hour offsets
 MODELS = [
-    {"name": "ECWMF_ENS_P25",  "pattern": "ECMWF_ENS_P25_18Z_WinterPrecipAmounts/ECMWF_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
+    {"name": "ECMWF_ENS_P25",  "pattern": "ECMWF_ENS_P25_18Z_WinterPrecipAmounts/ECMWF_ENS_P25_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
     {"name": "ECMWF_ENS_MEAN", "pattern": "ECMWF_ENS_MEAN_18Z_WinterPrecipAmounts/ECMWF_ENS_MEAN_PtypeAmounts_FCSTHour_{hr}.png", "offset": 0},
     {"name": "ECMWF_ENS_P75",  "pattern": "ECMWF_ENS_P75_18Z_WinterPrecipAmounts/ECMWF_ENS_P75_PtypeAmounts_FCSTHour_{hr}.png",   "offset": 0},
 ]
