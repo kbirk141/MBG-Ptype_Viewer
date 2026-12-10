@@ -143,8 +143,10 @@ for hr in TIMESTEPS:
             hdr_scan_h = int(h * HEADER_SCAN_RATIO)
 
             # 1. Stop at 0.78*w so we capture "FCST Hour X | Valid: ..." without grabbing the top-right stamp
-            hdr_left = crop_tight_text(img, 0, 0, int(w * 0.45), hdr_scan_h)
-            hdr_mid  = crop_tight_text(img, int(w * 0.45), 0, int(w * 0.78), hdr_scan_h)
+  #          hdr_left = crop_tight_text(img, 0, 0, int(w * 0.45), hdr_scan_h)
+   #         hdr_mid  = crop_tight_text(img, int(w * 0.45), 0, int(w * 0.78), hdr_scan_h)
+            hdr_left = crop_tight_text(img, 0, 0, int(w * 0.34), hdr_scan_h)
+            hdr_mid  = crop_tight_text(img, int(w * 0.34), 0, int(w * 0.70), hdr_scan_h)
 
             # 2. Column X-bounds (+12px on col1_left prevents any col0 colorbar pixel bleed)
             panel_w = w / SRC_COLS
