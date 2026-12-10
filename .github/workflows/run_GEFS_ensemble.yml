@@ -60,7 +60,7 @@ jobs:
           MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
         run: |
           cd scripts
-          micromamba run -n mbg-weather python RRFSEnsembleLatestModelVersion.py
+          micromamba run -n mbg-weather python GEFS_EnsembleLatestModelVersion.py
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
