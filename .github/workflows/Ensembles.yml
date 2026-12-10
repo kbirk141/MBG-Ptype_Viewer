@@ -223,7 +223,7 @@ jobs:
           done
           exit 1
 
-      # 3. Current-Cycle Ensemble Merge (auto-skips if merge script does not exist)
+# 3. Current-Cycle Ensemble Merge, Stamp & Push (auto-skips if merge script does not exist)
       - name: Run Current Cycle Merge (${{ matrix.ens_model }}) & Push
         env:
           MBG_MODEL: ${{ matrix.ens_model }}
@@ -259,6 +259,7 @@ jobs:
           cd scripts
           micromamba run -n mbg-weather python "$MERGE_SCRIPT"
           cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
 
           git add public/PlanViewFiles/
           if ! git diff --staged --quiet; then
