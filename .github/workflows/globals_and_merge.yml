@@ -78,7 +78,7 @@ jobs:
         run: |
           set -e
           HOUR=$(date -u +%H)
-          if [[ "$HOUR" =~ ^(02|03|04|14|15|16)$ || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "$HOUR" =~ ^(02|03|04|05|06|14|15|16|17|18)$ || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             (cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py)
             micromamba run -n mbg-weather python scripts/stamp_images.py
             git add public/PlanViewFiles/
