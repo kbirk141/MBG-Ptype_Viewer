@@ -1,5 +1,7 @@
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 
 # 1. Configure your input/output folders
