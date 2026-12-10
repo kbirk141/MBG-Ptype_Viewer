@@ -183,4 +183,119 @@ for hr in TIMESTEPS:
             p2_leg_part = img.crop((col1_left, leg_y1, col1_right, leg_y2))
 
             avail_leg_h = target_panel_h - p2_map_part.height - 4
-            if avail_
+            if avail_leg_h > 0 and p2_leg_part.height > avail_leg_h:
+                ratio = avail_leg_h / p2_leg_part.height
+                new_w = max(1, int(p2_leg_part.width * ratio))
+                p2_leg_part = p2_leg_part.resize((new_w, avail_leg_h), Image.Resampling.LANCZOS)
+
+            p2 = Image.new("RGB", (p2_map_part.width, target_panel_h), (255, 255, 255))
+            p2.paste(p2_map_part, (0, 0))
+            leg_x_offset = (p2.width - p2_leg_part.width) // 2
+            p2.paste(p2_leg_part, (leg_x_offset, p2_map_part.height + 2))
+
+            # --- Build Standard Colorbar Panels ---
+            p5  = crop_standard_panel(img, col4_left, col4_right, p5_map_top,  title_pad, target_panel_h)
+            p10 = crop_standard_panel(img, col4_left, col4_right, p10_map_top, title_pad, target_panel_h)
+            p6  = crop_standard_panel(img, col0_left, col0_right, p6_map_top,  title_pad, target_panel_h)
+            p7  = crop_standard_panel(img, col1_left, col1_right, p7_map_top,  title_pad, target_panel_h)
+            p1  = crop_standard_panel(img, col0_left, col0_right, p1_map_top,  title_pad, target_panel_h)
+
+            # Arrange panels in order: P2 -> P5 -> P10 -> P6 -> P7 -> P1
+            ordered_panels = [p2, p5, p10, p6, p7, p1]
+            panels_w = sum(p.width for p in ordered_panels)
+
+            # Header bar layout: keep model label on the left, enlarge & center FCST Hour title
+            left_text_h = 76
+            fcst_text_h = 110
+
+            block = Image.new("RGB", (panels_w, ROW_HEADER_H + target_panel_h), (255, 255, 255))
+            left_end_x = 20
+
+            if hdr_left is not None and hdr_left.height > 0:
+                scale = left_text_h / hdr_left.height
+                new_w = max(1, int(hdr_left.width * scale))
+                left_resized = hdr_left.resize((new_w, left_text_h), Image.Resampling.LANCZOS)
+                paste_y = (ROW_HEADER_H - left_text_h) // 2
+                block.paste(left_resized, (left_end_x, paste_y))
+                left_end_x += new_w + 40
+
+            if hdr_mid is not None and hdr_mid.height > 0:
+                scale = fcst_text_h / hdr_mid.height
+                new_w = max(1, int(hdr_mid.width * scale))
+                mid_resized = hdr_mid.resize((new_w, fcst_text_h), Image.Resampling.LANCZOS)
+                paste_y = (ROW_HEADER_H - fcst_text_h) // 2
+                center_x = max(left_end_x, (panels_w - new_w) // 2)
+                block.paste(mid_resized, (center_x, paste_y))
+
+            curr_x = 0
+            for p in ordered_panels:
+                block.paste(p, (curr_x, ROW_HEADER_H))
+                curr_x += p.width
+
+            # Draw a subtle border around each model's block
+            draw = ImageDraw.Draw(block)
+            draw.rectangle([(0, 0), (block.width - 1, block.height - 1)], outline=(180, 180, 180), width=2)
+
+            model_blocks.append(block)
+            block_header_heights.append(ROW_HEADER_H)
+
+    valid_pairs = [(b, hh) for b, hh in zip(model_blocks, block_header_heights) if b is not None]
+    if not valid_pairs:
+        print(f"Skipping GEFS Ensemble at base hour {hr:03d}: No images found.")
+        continue
+
+    # Standardize all 6-panel blocks to the exact same dimensions
+    block_w, block_h = valid_pairs[0][0].size
+
+    standardized_blocks = []
+    for idx, b in enumerate(model_blocks):
+        if b is None:
+            placeholder = Image.new("RGB", (block_w, block_h), (255, 255, 255))
+            draw = ImageDraw.Draw(placeholder)
+            draw.rectangle([(0, 0), (block_w - 1, block_h - 1)], outline=(180, 180, 180), width=2)
+            msg_font = load_stamp_font(36)
+            draw.text(
+                (20, 20),
+                f"{MODELS[idx]['name']} - Data Not Available for FCST Hour {hr}",
+                fill=(100, 100, 100),
+                font=msg_font,
+            )
+            standardized_blocks.append(placeholder)
+        elif b.size != (block_w, block_h):
+            standardized_blocks.append(b.resize((block_w, block_h), Image.Resampling.LANCZOS))
+        else:
+            standardized_blocks.append(b)
+
+    # Create the canvas
+    blocks_per_row = OUT_COLS // PANELS_PER_MODEL
+    canvas_w = block_w * blocks_per_row
+    canvas_h = block_h * OUT_ROWS
+
+    final_img = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
+
+    for idx, block in enumerate(standardized_blocks):
+        if idx >= OUT_ROWS * blocks_per_row:
+            break
+        row_idx = idx // blocks_per_row
+        col_idx = idx % blocks_per_row
+
+        x_pos = col_idx * block_w
+        y_pos = row_idx * block_h
+        final_img.paste(block, (x_pos, y_pos))
+
+    # Stamp run timestamp in the top-right of Row 0's header bar
+    draw_final = ImageDraw.Draw(final_img)
+    bbox = draw_final.textbbox((0, 0), STAMP_TEXT, font=STAMP_FONT)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    tx = max(0, canvas_w - tw - 24)
+    ty = max(4, (ROW_HEADER_H - th) // 2)
+    pad = 8
+    draw_final.rectangle(
+        [tx - pad, ty - pad, min(canvas_w - 2, tx + tw + pad), ty + th + pad],
+        fill=(255, 255, 255),
+    )
+    draw_final.text((tx, ty), STAMP_TEXT, fill=(0, 0, 0), font=STAMP_FONT)
+
+    out_path = os.path.join(OUTPUT_DIR, f"00Z_GEFS_Ensemble_FCSTHour_{hr}.png")
+    final_img.save(out_path)
+    print(f"Saved: {out_path}")
