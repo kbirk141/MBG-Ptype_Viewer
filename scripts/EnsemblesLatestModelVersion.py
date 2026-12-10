@@ -742,6 +742,7 @@ def _compute_thermo_and_ptypes_core(
 
     aboveTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
     warmLayerTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
+    wasBelowWarmLayer_np = np.ones_like(tw_SFC_np, dtype=bool)
     LayerAloft_np = np.zeros_like(tw_SFC_np)
     bottomGH_np = np.zeros_like(tw_SFC_np)
     totalAllowedLayers_np = np.zeros_like(tw_SFC_np)
@@ -2168,13 +2169,14 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
     if fcst_period > 0:
         requests_list.append(("APCP", "SFC_0", fcst_period))
 
-    for lvl in levels:
-        lvl_str = f"ISBL_{lvl}"
+for lvl in levels:
+        # Match both 4-digit zero-padded (ISBL_0850) and unpadded (ISBL_850) ECCC filenames
+        lvl_regex = f"ISBL_0?{lvl}"
         requests_list.extend([
-            ("TMP", lvl_str, fcst_period),
-            ("HGT", lvl_str, fcst_period),
-            ("RH", lvl_str, fcst_period),
-            ("DEPR", lvl_str, fcst_period),
+            ("TMP", lvl_regex, fcst_period),
+            ("HGT", lvl_regex, fcst_period),
+            ("RH", lvl_regex, fcst_period),
+            ("DEPR", lvl_regex, fcst_period),
         ])
 
     save_dir = str(WORK_TMP_DIR / "GEPS_ENS" / f"f{fcst_period:03d}")
@@ -2187,13 +2189,15 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
     for step_hr in set(r[-1] for r in requests_list):
         dir_html_cache[step_hr] = _get_msc_dir_html(f"{base_url}/{step_hr:03d}/")
 
-    download_tasks = []
-    for var_name, lvl_name, step_hr in requests_list:
-        pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
+download_tasks = []
+    for var_name, lvl_pattern, step_hr in requests_list:
+        pattern = rf'href="(?:\./)?([^"]*CMC_geps-raw_{re.escape(var_name)}_{lvl_pattern}_[^"]*_{run_stamp}_P{step_hr:03d}_[^"]+\.grib2)"'
         matches = re.findall(pattern, dir_html_cache[step_hr])
         for m_href in sorted(set(matches)):
             grib_name = os.path.basename(m_href)
-            download_tasks.append((var_name, lvl_name, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
+            # Extract clean level label (e.g. ISBL_0850 -> ISBL_850) for decoder
+            lvl_clean = re.sub(r'ISBL_0*(\d+)', r'ISBL_\1', lvl_pattern)
+            download_tasks.append((var_name, lvl_clean, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
 
     def _download_one(task):
         var_name, lvl_name, url, local_grib = task
