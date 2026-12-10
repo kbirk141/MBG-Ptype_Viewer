@@ -95,6 +95,8 @@ a:link, a:visited {
   <button class="tablinks" onclick="openCity(event, 'EPS Mean POWTs')">EPS Mean POWTs</button>
   <button class="tablinks" onclick="openCity(event, 'GEFS Ensembles')">GEFS Ensembles</button>		
   <button class="tablinks" onclick="openCity(event, 'GEFS Mean POWTs')">GEFS Mean POWTs</button>
+  <button class="tablinks" onclick="openCity(event, 'GEPS Ensembles')">GEPS Ensembles</button>		
+  <button class="tablinks" onclick="openCity(event, 'GEPS Mean POWTs')">GEPS Mean POWTs</button>
 </div>
 <div id="ORD" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
 
@@ -1217,7 +1219,32 @@ a:link, a:visited {
 </div>
 </div>
 
+<div id="GEPS Ensembles" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
+
 	
+
+	<div style="position:relative; display:inline-block; transform:translate(870%, -20%); overflow:hidden; z-index:2">
+	</div>
+
+		<div style="position:relative; transform:translate(0%, 0%); overflow:hidden; height:100%">
+			<iframe src="./GEPS_Ensemble_Bourgouin_Viewer.html" width=100% height=100% scrolling="yes" display="inline-block" overflow="hidden" style="border:none; position:relative; transform:translate(0%, 0%)"></iframe>
+
+</div>
+</div> 	
+
+	
+<div id="GEPS Mean POWTs" class="tabcontent" display="block" overflow="auto" min-height="auto" style="border:none">
+
+	
+
+	<div style="position:relative; display:inline-block; transform:translate(870%, -20%); overflow:hidden; z-index:2">
+	</div>
+
+		<div style="position:relative; transform:translate(0%, 0%); overflow:hidden; height:100%">
+			<iframe src="./GEPS_Mean_POWTs_Bourgouin_Viewer.html" width=100% height=100% scrolling="yes" display="inline-block" overflow="hidden" style="border:none; position:relative; transform:translate(0%, 0%)"></iframe>
+
+</div>
+</div>	
 
 <script>
 function openCity(evt, cityName) {
