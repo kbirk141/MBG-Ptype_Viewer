@@ -151,13 +151,15 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Add 8 GB swap space to prevent OOM
+      - name: Add 8 GB swap space & prepare scratch directory
         run: |
           sudo swapoff -a
           sudo fallocate -l 8G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
+          sudo mkdir -p /mnt/mbg_work_grib
+          sudo chown -R "$USER:$USER" /mnt/mbg_work_grib
           free -h
 
       - name: Set up Micromamba environment
