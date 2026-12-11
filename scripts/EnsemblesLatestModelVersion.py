@@ -2648,6 +2648,7 @@ def _find_latest_msc_run(product_code="GEPS"):
         for cyc in cycles:
             candidate_runs.append((d_str, cyc))
 
+    tried_urls = []
     for d_str, cyc in candidate_runs:
         if product_code == "HRDPS":
             rel_path = f"model_hrdps/continental/2.5km/{cyc}"
@@ -2665,6 +2666,8 @@ def _find_latest_msc_run(product_code="GEPS"):
         candidate_bases = [
             f"https://dd.weather.gc.ca/today/{rel_path}",
             f"https://dd.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
+            f"https://dd.alpha.weather.gc.ca/today/{rel_path}",
+            f"https://dd.alpha.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
         ]
 
         for base_url in candidate_bases:
@@ -2672,7 +2675,7 @@ def _find_latest_msc_run(product_code="GEPS"):
                 probe_url = f"{base_url}/{probe_hr}/"
                 try:
                     req = urllib.request.Request(probe_url, headers={"User-Agent": "Mozilla/5.0"})
-                    html = urllib.request.urlopen(req, timeout=12).read().decode('utf-8', errors='ignore')
+                    html = urllib.request.urlopen(req, timeout=15).read().decode('utf-8', errors='ignore')
                     if product_code == "GEPS":
                         if f"{d_str}{cyc}" in html and ("CMC_geps-raw_TMP_TGL_2m" in html or "CMC_geps-raw_PRMSL" in html):
                             model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
@@ -2687,9 +2690,11 @@ def _find_latest_msc_run(product_code="GEPS"):
                             os.environ[env_key] = base_url
                             os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
                             return model_run_date, date_for_filename, base_url
-                except Exception:
+                except Exception as exc:
+                    tried_urls.append(f"{probe_url} -> {exc}")
                     continue
 
+    print("Diagnostic MSC probe failures (first 6):", tried_urls[:6])
     raise RuntimeError(f"No active {product_code} run found on MSC Datamart.")
 
 
