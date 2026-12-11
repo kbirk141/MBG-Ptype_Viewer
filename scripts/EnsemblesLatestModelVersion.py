@@ -2639,10 +2639,10 @@ def _sync_folder_to_shared_drive(model_name, model_b, date_for_filename):
 
 
 def _find_latest_msc_run(product_code="GEPS"):
-    """Locates the latest active GDPS, GEPS, or HRDPS cycle on ECCC MSC Datamart."""
+    """Locates the latest active GDPS, GEPS, or HRDPS cycle on ECCC MSC Datamart (/today and dated WXO-DD)."""
     now_utc = datetime.now(timezone.utc)
     candidate_runs = []
-    for day_offset in range(2):
+    for day_offset in range(3):
         d_str = (now_utc - timedelta(days=day_offset)).strftime('%Y%m%d')
         cycles = ("18", "12", "06", "00") if product_code == "HRDPS" else ("12", "00")
         for cyc in cycles:
@@ -2650,37 +2650,45 @@ def _find_latest_msc_run(product_code="GEPS"):
 
     for d_str, cyc in candidate_runs:
         if product_code == "HRDPS":
-            base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/000/"
+            rel_path = f"model_hrdps/continental/2.5km/{cyc}"
             env_key = "HRDPS_BASE_URL"
             long_flag_key = "ECCC_USE_LONG_NAMES"
         elif product_code == "GEPS":
-            base_root = f"https://dd.weather.gc.ca/today/ensemble/geps/grib2/raw/{cyc}/000/"
+            rel_path = f"ensemble/geps/grib2/raw/{cyc}"
             env_key = "GEPS_BASE_URL"
             long_flag_key = "ECCC_GEPS_USE_LONG_NAMES"
         else:
-            base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/000/"
+            rel_path = f"model_gdps/15km/{cyc}"
             env_key = "GDPS_BASE_URL"
             long_flag_key = "ECCC_USE_LONG_NAMES"
 
-        try:
-            req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
-            html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
-            if product_code == "GEPS":
-                if f"{d_str}{cyc}" in html and "CMC_geps-raw_TMP_TGL_2m" in html:
-                    model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                    date_for_filename = f"{d_str}_{cyc}"
-                    os.environ[env_key] = base_root.replace("/000/", "")
-                    os.environ[long_flag_key] = "0"
-                    return model_run_date, date_for_filename, os.environ[env_key]
-            else:
-                if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
-                    model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                    date_for_filename = f"{d_str}_{cyc}"
-                    os.environ[env_key] = base_root.replace("/000/", "")
-                    os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
-                    return model_run_date, date_for_filename, os.environ[env_key]
-        except Exception:
-            continue
+        candidate_bases = [
+            f"https://dd.weather.gc.ca/today/{rel_path}",
+            f"https://dd.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
+        ]
+
+        for base_url in candidate_bases:
+            for probe_hr in ("000", "003"):
+                probe_url = f"{base_url}/{probe_hr}/"
+                try:
+                    req = urllib.request.Request(probe_url, headers={"User-Agent": "Mozilla/5.0"})
+                    html = urllib.request.urlopen(req, timeout=12).read().decode('utf-8', errors='ignore')
+                    if product_code == "GEPS":
+                        if f"{d_str}{cyc}" in html and ("CMC_geps-raw_TMP_TGL_2m" in html or "CMC_geps-raw_PRMSL" in html):
+                            model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                            date_for_filename = f"{d_str}_{cyc}"
+                            os.environ[env_key] = base_url
+                            os.environ[long_flag_key] = "0"
+                            return model_run_date, date_for_filename, base_url
+                    else:
+                        if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
+                            model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                            date_for_filename = f"{d_str}_{cyc}"
+                            os.environ[env_key] = base_url
+                            os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
+                            return model_run_date, date_for_filename, base_url
+                except Exception:
+                    continue
 
     raise RuntimeError(f"No active {product_code} run found on MSC Datamart.")
 
