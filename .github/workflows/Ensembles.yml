@@ -67,8 +67,8 @@ jobs:
               {
                   "suite": "rrfs",
                   "cron_trigger": "59 2,8,14,20 * * *",
-                  "det_model": "RRFS",
-                  "det_script": "RRFSLatestModelVersion.py",
+                  "det_model": "", #"RRFS",
+                  "det_script": "", #"RRFSLatestModelVersion.py",
                   "ens_model": "RRFS_ENSEMBLE",
                   "ens_script": "EnsemblesLatestModelVersion.py",
                   "default_periods": "60",
