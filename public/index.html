@@ -55,6 +55,77 @@ a:link, a:visited {
   display: inline-block;
   color: black;
 }
+
+/* =========================================================
+   MOBILE-ONLY FIXES (<= 768px) — PC (> 768px) stays identical
+   ========================================================= */
+@media (max-width: 768px) {
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+  }
+
+  /* 1. Turn the 38-button sticky header into a single thumb-scrollable strip */
+  .tab {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+  }
+
+  .tab button {
+    float: none;
+    flex: 0 0 auto;
+    padding: 10px 14px;
+    font-size: 15px;
+  }
+
+  .tabcontent {
+    padding: 8px;
+    height: auto !important;
+  }
+
+  /* 2. Cancel the desktop translate(550% / 1400%) offsets & negative margins */
+  .tabcontent div {
+    transform: none !important;
+    margin-top: 0 !important;
+    height: auto !important;
+    width: 100% !important;
+    display: block !important;
+  }
+
+  .tabcontent p {
+    transform: none !important;
+    display: block !important;
+    margin: 14px 0 4px 0 !important;
+    font-size: 135% !important;
+    text-align: left;
+  }
+
+  .tabcontent p br {
+    display: none;
+  }
+
+  /* 3. Stack text-file iframes full-width so model columns aren't squished */
+  .tabcontent iframe {
+    width: 100% !important;
+    height: 45vh !important;
+    display: block !important;
+    margin-bottom: 12px;
+    border: 1px solid #ccc !important;
+  }
+
+  /* Full-height iframes for the Bourgouin Plan View & Ensemble tabs */
+  div[id*="Plan View"] iframe,
+  div[id*="Ensembles"] iframe,
+  div[id*="POWTs"] iframe,
+  #REF iframe {
+    height: 82vh !important;
+    border: none !important;
+  }
+}
 </style>
 </head>
 <body>
