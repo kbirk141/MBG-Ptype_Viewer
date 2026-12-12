@@ -3,7 +3,7 @@ name: Meso Models & Combined Panels
 on:
   schedule:
     # HRRR, RRFS, and latest available ECMWF cycle (00:59, 06:59, 12:59, 18:59 UTC)
-    - cron: '59 0,6,12,18 * * *'
+    - cron: '49 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -54,7 +54,7 @@ jobs:
 
       # 1. ECMWF (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run ECMWF & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
+        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
@@ -74,7 +74,7 @@ jobs:
 
       # 2. HRRR (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run HRRR & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
@@ -94,7 +94,7 @@ jobs:
 
       # 3. RRFS (00:59, 06:59, 12:59, 18:59 UTC)
       - name: Run RRFS & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
@@ -114,7 +114,7 @@ jobs:
 
       # 4. Combined Meso Panels
       - name: Run MesosMerged & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -145,7 +145,7 @@ jobs:
 
       # 5. Combined Global Panels
       - name: Run GlobalsMerged & Push
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
