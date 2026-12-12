@@ -3,7 +3,7 @@ name: Global Models & Combined Panels
 on:
   schedule:
     # GFS, HRDPS, RAP and GEM - shifted to :59 past 02,08,14,20 UTC
-    - cron: '59 2,8,14,20 * * *'
+    - cron: '39 2,8,14,20 * * *'
   workflow_dispatch:
 
 permissions:
