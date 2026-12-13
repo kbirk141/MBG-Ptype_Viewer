@@ -38,7 +38,7 @@ on:
     # GEFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
     - cron: "19 3,9,15,21 * * *"
     # Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
-    - cron: "59 3,9,15,21 * * *"    
+    - cron: "59 3,9,15,21 * * *"
     # ECMWF (HRES + ENS) (00Z, 12Z -> posted ~6h 35m later)
     - cron: "35 0,6,12,18 * * *"
 
@@ -162,6 +162,7 @@ jobs:
           sudo swapon /mnt/swapfile
           sudo mkdir -p /mnt/mbg_work_grib
           sudo chown -R "$USER:$USER" /mnt/mbg_work_grib
+          mkdir -p public/PlanViewFiles
           free -h
 
       - name: Set up Micromamba environment
@@ -172,13 +173,8 @@ jobs:
           micromamba-version: "2.0.5-0"
           cache-environment: true
 
-      - name: Configure Git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
       # 1. Deterministic Run (RRFS or ECMWF HRES only)
-      - name: Run Deterministic (${{ matrix.det_model }}) & Push
+      - name: Run Deterministic (${{ matrix.det_model }})
         if: >-
           matrix.det_model != '' &&
           (github.event_name == 'schedule' || inputs.run_deterministic == true)
@@ -192,27 +188,8 @@ jobs:
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update ${{ matrix.det_model }} plan-view PNGs"
-          fi
-
-          git checkout -- .
-          for i in $(seq 1 15); do
-            git rebase --abort 2>/dev/null || true
-            if git pull --rebase -X theirs origin main && git push; then
-              exit 0
-            fi
-            DELAY=$((RANDOM % 8 + 3))
-            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
-            git rebase --abort 2>/dev/null || true
-            sleep "$DELAY"
-          done
-          echo "Failed to push after 15 attempts."
-          exit 1
-
       # 2. Ensemble Run
-      - name: Run Ensemble (${{ matrix.ens_model }}) & Push
+      - name: Run Ensemble (${{ matrix.ens_model }})
         env:
           MBG_MODEL: ${{ matrix.ens_model }}
           MBG_FCST_PERIODS: ${{ inputs.fcst_periods || matrix.default_periods }}
@@ -224,27 +201,8 @@ jobs:
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update ${{ matrix.ens_model }} plan-view PNGs"
-          fi
-
-          git checkout -- .
-          for i in $(seq 1 15); do
-            git rebase --abort 2>/dev/null || true
-            if git pull --rebase -X theirs origin main && git push; then
-              exit 0
-            fi
-            DELAY=$((RANDOM % 8 + 3))
-            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
-            git rebase --abort 2>/dev/null || true
-            sleep "$DELAY"
-          done
-          echo "Failed to push after 15 attempts."
-          exit 1
-
-      # 3. Current-Cycle Ensemble Merge, Stamp & Push
-      - name: Run Current Cycle Merge (${{ matrix.ens_model }}) & Push
+      # 3. Current-Cycle Ensemble Merge & Stamp
+      - name: Run Current Cycle Merge (${{ matrix.ens_model }})
         env:
           MBG_MODEL: ${{ matrix.ens_model }}
           INPUT_CYCLE: ${{ inputs.cycle || 'auto' }}
@@ -292,21 +250,34 @@ jobs:
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update Combined ${CYCLE} ${{ matrix.ens_model }} PNGs"
+      # 4. Upload All Generated PNGs for This Suite to Its GitHub Release
+      - name: Upload ${{ matrix.suite }} PlanViewFiles to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: images-${{ matrix.suite }}
+        run: |
+          set -e
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "PlanView Images (${{ matrix.suite }})" --notes "Automated PlanViewFiles for ${{ matrix.suite }}"
           fi
 
-          git checkout -- .
-          for i in $(seq 1 15); do
-            git rebase --abort 2>/dev/null || true
-            if git pull --rebase -X theirs origin main && git push; then
-              exit 0
-            fi
-            DELAY=$((RANDOM % 8 + 3))
-            echo "Push rejected due to concurrent update; retrying ($i/15) in ${DELAY}s..."
-            git rebase --abort 2>/dev/null || true
-            sleep "$DELAY"
-          done
-          echo "Failed to push after 15 attempts."
-          exit 1
+          # Flatten subfolder names into 'Subfolder__Filename.png' so paths never collide
+          mkdir -p /tmp/release_assets
+          python3 - <<'EOF'
+          import os, shutil
+          src_root = "public/PlanViewFiles"
+          dst_root = "/tmp/release_assets"
+          count = 0
+          for root, _, files in os.walk(src_root):
+              for f in files:
+                  full_path = os.path.join(root, f)
+                  rel_path = os.path.relpath(full_path, src_root)
+                  flat_name = rel_path.replace(os.sep, "__")
+                  shutil.copy2(full_path, os.path.join(dst_root, flat_name))
+                  count += 1
+          print(f"Prepared {count} files for release upload.")
+          EOF
+
+          if [ -n "$(ls -A /tmp/release_assets)" ]; then
+            find /tmp/release_assets -type f -print0 | xargs -0 -r gh release upload "$RELEASE_TAG" --clobber
+          fi
