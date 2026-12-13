@@ -146,4 +146,54 @@
 </div>
 </div>
 </details>
+<script>
+(function () {
+  const RELEASE_BASE = "https://github.com/kbirk141/MBG-Ptype_Viewer/releases/download";
 
+  // Maps the top-level PlanViewFiles folder name to its GitHub Release tag
+  function getReleaseTag(topFolder) {
+    const f = topFolder.toUpperCase();
+    if (f.startsWith("RRFS")) return "images-rrfs";
+    if (f.startsWith("GEFS")) return "images-gefs";
+    if (f.startsWith("GEPS")) return "images-geps";
+    if (f.startsWith("ECMWF") || f.startsWith("EPS")) return "images-ecmwf";
+    if (f.startsWith("HRRR") || f.includes("MESO")) return "images-mesos";
+    // GFS, HRDPS, RAP, GEM, GlobalsMerged, etc.
+    return "images-globals";
+  }
+
+  function rewritePlanViewUrl(rawSrc) {
+    if (!rawSrc || !rawSrc.includes("PlanViewFiles/")) return rawSrc;
+    // Extract everything after "PlanViewFiles/"
+    const relPath = rawSrc.split("PlanViewFiles/")[1];
+    if (!relPath) return rawSrc;
+
+    const topFolder = relPath.split("/")[0];
+    const tag = getReleaseTag(topFolder);
+    // Match the workflow's subfolder flattening: Folder/Subfolder/File.png -> Folder__Subfolder__File.png
+    const flatFile = relPath.replace(/\//g, "__");
+    return `${RELEASE_BASE}/${tag}/${flatFile}`;
+  }
+
+  // Intercept every future assignment to img.src (whenever a user moves any slider)
+  const srcDescriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    set: function (val) {
+      srcDescriptor.set.call(this, rewritePlanViewUrl(val));
+    },
+    get: function () {
+      return srcDescriptor.get.call(this);
+    }
+  });
+
+  // Also rewrite any <img> tags that already had their src set before this script ran
+  document.querySelectorAll("img").forEach((img) => {
+    const currentAttr = img.getAttribute("src");
+    if (currentAttr && currentAttr.includes("PlanViewFiles/")) {
+      img.src = currentAttr;
+    }
+  });
+})();
+</script>
+
+</body>
