@@ -1,0 +1,148 @@
+name: Run RRFS & RRFS Ensemble Winter Precip
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Which model to run (all, rrfs, rrfs_ensemble)"
+        required: false
+        default: "all"
+      fcst_periods:
+        description: "Number of ensemble forecast hours to process"
+        required: false
+        default: "60"
+      plot_members:
+        description: "Also plot individual members (true/false)"
+        required: false
+        default: "false"
+      cycle:
+        description: "Model cycle to merge (00Z, 06Z, 12Z, 18Z, or auto)"
+        required: false
+        default: "auto"
+  schedule:
+    # Run ~2h 43m after each synoptic cycle (00Z, 06Z, 12Z, 18Z) once both RRFS (84h) and RRFS Ensemble (60h) are posted
+    - cron: "43 2,8,14,20 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  run-rrfs-and-ensemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: false
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. Deterministic RRFS (all 84 hours)
+      - name: Run RRFS & Push
+        if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'rrfs'
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python RRFSLatestModelVersion.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update RRFS plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 2. RRFS Ensemble (60 hours)
+      - name: Run RRFS Ensemble & Push
+        if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'rrfs_ensemble'
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+          MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '60' }}
+          MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
+        run: |
+          cd scripts
+          micromamba run -n mbg-weather python RRFSEnsembleLatestModelVersion.py
+          cd ..
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update RRFS Ensemble plan-view PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1
+
+      # 3. RRFS Ensemble Current-Cycle Merge
+      - name: Run Current Cycle RRFS Ensemble Merge & Push
+        if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'rrfs_ensemble'
+        env:
+          MBG_MODEL: RRFS_ENSEMBLE
+          MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+          MBG_WORK_DIR: /tmp/mbg_work_grib
+          INPUT_CYCLE: ${{ github.event.inputs.cycle || 'auto' }}
+        run: |
+          if [ "$INPUT_CYCLE" = "auto" ]; then
+            UTC_HR=$(date -u +%-H)
+            CYCLE_HR=$(( (UTC_HR / 6) * 6 ))
+            CYCLE=$(printf "%02dZ" "$CYCLE_HR")
+          else
+            CYCLE="$INPUT_CYCLE"
+          fi
+
+          MERGE_SCRIPT="${CYCLE}RRFS_ENSEMBLE_Merge.py"
+          echo "Detected current run cycle: $CYCLE -> Running $MERGE_SCRIPT"
+
+          cd scripts
+          micromamba run -n mbg-weather python "$MERGE_SCRIPT"
+          cd ..
+
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined ${CYCLE} RRFS Ensemble PNGs"
+          fi
+
+          git checkout -- .
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            git pull --rebase -X theirs origin main && git push && exit 0
+            echo "Push rejected due to concurrent update; retrying ($i/5)..."
+            git rebase --abort 2>/dev/null || true
+            sleep 3
+          done
+          exit 1

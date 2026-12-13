@@ -1,0 +1,173 @@
+name: Global Models & Combined Panels
+
+on:
+  schedule:
+    # GFS, HRDPS, RAP and GEM - shifted to :59 past 02,08,14,20 UTC
+    - cron: '31 2,8,14,20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  run-globals:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+
+      - name: Configure Git & Helper Functions
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      # 1. HRDPS (02:59, 08:59, 14:59, 20:59 UTC)
+      - name: Run HRDPS & Push
+        continue-on-error: true
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update HRDPS plan-view PNGs"
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
+          fi
+
+      # 2. GFS (02:59, 08:59, 14:59, 20:59 UTC)
+      - name: Run GFS & Push
+        continue-on-error: true
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update GFS plan-view PNGs"
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
+          fi
+
+
+      # 3. RAP (02:59, 08:59, 14:59, 20:59 UTC)
+      - name: Run RAP & Push
+        continue-on-error: true
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update RAP plan-view PNGs"
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
+          fi
+
+      # 4. GEM (02:59, 14:59 UTC — handles both on-time 02/14Z and delayed starts)
+      - name: Run GEM & Push
+        continue-on-error: true
+        run: |
+          set -e
+          HOUR=$(date -u +%H)
+          if [[ "$HOUR" =~ ^(02|03|04|05|06|14|15|16|17|18)$ || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            (cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py)
+            micromamba run -n mbg-weather python scripts/stamp_images.py
+            git add public/PlanViewFiles/
+            if ! git diff --staged --quiet; then
+              git commit -m "Update GEM plan-view PNGs"
+              for i in 1 2 3 4 5; do
+                git rebase --abort 2>/dev/null || true
+                git pull --rebase -X theirs origin main && git push && exit 0
+                echo "Push rejected; retrying ($i/5)..."
+                sleep 3
+              done
+              exit 1
+            fi
+          fi
+
+      # 5. Combined Global Panels
+      - name: Run GlobalsMerged & Push
+        continue-on-error: true
+        run: |
+          set -e
+          HOUR=$(date -u +%H)
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(02|03|04|05|06|07)$ ]]; then
+              micromamba run -n mbg-weather python 00ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(08|09|10|11|12|13)$ ]]; then
+              micromamba run -n mbg-weather python 06ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(14|15|16|17|18|19)$ ]]; then
+              micromamba run -n mbg-weather python 12ZGlobalsMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZGlobalsMerged.py
+            fi
+          )
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Global PNGs"
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
+          fi
+
+      # 6. Combined Meso Panels
+      - name: Run MesosMerged & Push
+        continue-on-error: true
+        run: |
+          set -e
+          HOUR=$(date -u +%H)
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(02|03|04|05|06|07)$ ]]; then
+              micromamba run -n mbg-weather python 00ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(08|09|10|11|12|13)$ ]]; then
+              micromamba run -n mbg-weather python 06ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(14|15|16|17|18|19)$ ]]; then
+              micromamba run -n mbg-weather python 12ZMesosMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZMesosMerged.py
+            fi
+          )
+          git add public/PlanViewFiles/
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Combined Meso PNGs"
+            for i in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              git pull --rebase -X theirs origin main && git push && exit 0
+              echo "Push rejected; retrying ($i/5)..."
+              sleep 3
+            done
+            exit 1
+          fi

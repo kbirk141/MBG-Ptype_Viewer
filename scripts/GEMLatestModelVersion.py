@@ -1,0 +1,1649 @@
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+    
+from herbie import Herbie, HerbieLatest    
+import time
+import math
+import re
+import shutil
+import glob
+import tempfile
+from datetime import timedelta, datetime, timezone
+import urllib
+from pathlib import Path
+import gc
+import warnings
+warnings.filterwarnings("ignore")
+from matplotlib.patches import Patch
+import cfgrib
+import numpy as np
+import xarray as xr
+import pandas as pd
+import metpy.calc as mpcalc
+from metpy.plots import USCOUNTIES
+
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+import cartopy.crs as ccrs
+import cartopy.feature as cfeature
+
+# Custom meteorology framework imports
+from wetbulb import wetbulb
+from layerEnergy import layerEnergy
+from ProbIceStuff import ProbIceStuff
+from MBG_Ptypes import MBG_Ptypes
+
+# ==============================================================================
+# GLOBAL GEOGRAPHIC FEATURE, PROJECTION, AND COLORMAP CACHES
+# ==============================================================================
+PROJ_PC = ccrs.PlateCarree()
+COASTLINE = cfeature.COASTLINE
+BORDERS = cfeature.BORDERS.with_scale('50m')
+STATES = cfeature.STATES.with_scale('50m')
+COUNTIES_LAYER = USCOUNTIES.with_scale('20m')
+
+_PROJ_CACHE = {}
+_SLICE_CACHE = {}
+_ECMWF_CACHE = {"z": None}
+_GEM_CACHE = {"orog": None}
+_HRDPS_CACHE = {"orog": None, "y_slice": None, "x_slice": None, "lat_sub": None, "lon_sub": None}
+_MSC_DIR_CACHE = {}  # <-- Add this line
+
+import threading
+_CACHE_LOCK = threading.Lock()
+
+
+# Pre-compile custom colormaps once at startup
+CMAP_SNOW_TOTAL = LinearSegmentedColormap.from_list(
+    'SnowTotal',
+    [(0.74, 0.84, 0.91), (0.42, 0.68, 0.84), (0.19, 0.51, 0.74), (0.03, 0.32, 0.61),
+     (0.03, 0.15, 0.58), (0.03, 0.15, 0.58), (1, 1, 0.59), (1, 1, 0.59),
+     (1, 0.77, 0), (1, 0.77, 0), (1, 0.77, 0), (1, 0.77, 0),
+     (1, 0.53, 0), (1, 0.53, 0), (1, 0.53, 0), (1, 0.53, 0),
+     (1, 0.53, 0), (1, 0.53, 0), (0.86, 0.08, 0), (0.86, 0.08, 0)],
+    N=20
+)
+CMAP_SNOW = LinearSegmentedColormap.from_list(
+    'Snow',
+    [(0.74, 0.84, 0.91), (0.42, 0.68, 0.84), (0.19, 0.51, 0.74), (0.03, 0.32, 0.61),
+     (0.03, 0.15, 0.58), (1, 1, 0.59), (1, 0.77, 0), (1, 0.77, 0),
+     (1, 0.53, 0), (1, 0.53, 0), (0.86, 0.08, 0), (0.86, 0.08, 0)],
+    N=12
+)
+CMAP_ICE_TOTAL = LinearSegmentedColormap.from_list(
+    'IceTotal',
+    [(1, 0.9, 1), (1, 0.62, 1), (1, 0, 1), (0.53, 0, 1), (0, 0.62, 1), (0, 1, 1),
+     (0, 1, 0.65), (0.49, 1, 0), (0.93, 1, 0), (0.81, 0.81, 0.39),
+     (0.67, 0.48, 0.48), (0.67, 0.48, 0.48), (0.78, 0.41, 0.41), (0.78, 0.41, 0.41),
+     (1, 0.22, 0.22), (1, 0.22, 0.22), (0.64, 0, 0), (0.64, 0, 0), (0.64, 0, 0), (0.64, 0, 0)],
+    N=20
+)
+CMAP_ICE = LinearSegmentedColormap.from_list(
+    'Ice',
+    [(1, 0.9, 1), (1, 0.62, 1), (0.53, 0, 1), (0, 0.62, 1), (0, 1, 1),
+     (0.75, 0.98, 0), (0.93, 1, 0), (0.78, 0.41, 0.41), (1, 0.22, 0.22), (1, 0.22, 0.22)],
+    N=10
+)
+CMAP_PL = LinearSegmentedColormap.from_list(
+    'PL',
+    [(0.99, 0.87, 0.99), (0.89, 0.64, 1), (0.72, 0.55, 0.95), (0.69, 0, 0.94),
+     (0.51, 0, 0.8), (0.51, 0, 0.8), (0.37, 0.09, 0.87), (0.37, 0.09, 0.87),
+     (0.28, 0.22, 0.51), (0.28, 0.22, 0.51)],
+    N=10
+)
+CMAP_RED = LinearSegmentedColormap.from_list(
+    'Red', [(1, 0.77, 0.77), (1, 0.56, 0.56), (1, 0.36, 0.36), (1, 0.07, 0.07), (0.8, 0, 0), (0.49, 0, 0)], N=6
+)
+CMAP_PURPLE = LinearSegmentedColormap.from_list(
+    'Purple', [(0.83, 0.46, 1), (0.76, 0.22, 1), (0.64, 0, 0.93), (0.48, 0, 0.69), (0.32, 0, 0.46), (0.2, 0, 0.28)], N=6
+)
+CMAP_SNFZRAPL = LinearSegmentedColormap.from_list('SNFZRAPL', [(0.75, 0.24, 0.39)] * 6, N=6)
+CMAP_RASNPL = LinearSegmentedColormap.from_list(
+    'RASNPL', [(0.73, 0.88, 0.85), (0.55, 0.82, 0.73), (0.32, 0.74, 0.59), (0.39, 0.36, 0.6), (0, 0.31, 0.42), (0, 0.25, 0.05)], N=6
+)
+CMAP_SNFZRA = LinearSegmentedColormap.from_list('SNFZRA', [(1, 0.39, 1)] * 6, N=6)
+CMAP_SNPL = LinearSegmentedColormap.from_list('SNPL', [(0.43, 0.50, 1)] * 6, N=6)
+CMAP_FZRAPL = LinearSegmentedColormap.from_list('FZRAPL', [(0.82, 0, 0.82)] * 6, N=6)
+CMAP_RASN = LinearSegmentedColormap.from_list('RASN', [(0, 1, 1)] * 6, N=6)
+
+LEGEND_ELEMENTS = [
+    Patch(facecolor=(0.8, 0, 0), edgecolor='none', label='FZRA'),
+    Patch(facecolor=(0.48, 0, 0.69), edgecolor='none', label='PL'),
+    Patch(facecolor=(0.0, 0.5, 0.0), edgecolor='none', label='Rain'),
+    Patch(facecolor=(0, 0.31, 1.0), edgecolor='none', label='Snow'),
+    Patch(facecolor=(0.82, 0, 0.82), edgecolor='none', label='FZRA/PL Mix'),
+    Patch(facecolor=(0.75, 0.24, 0.39), edgecolor='none', label='SN/FZRA/PL Mix'),
+    Patch(facecolor=(0.43, 0.50, 1.0), edgecolor='none', label='SN/PL Mix'),
+    Patch(facecolor=(1.0, 0.39, 1.0), edgecolor='none', label='SN/FZRA Mix'),
+    Patch(facecolor=(0.0, 1.0, 1.0), edgecolor='none', label='RA/SN Mix'),
+    Patch(facecolor=(0.39, 0.36, 0.6), edgecolor='none', label='RA/SN/PL Mix')
+]
+
+
+def _cleanup_herbie_files(herbie_objs):
+    """Safely removes local GRIB2 and index files created by Herbie instances."""
+    for h_obj in herbie_objs:
+        if h_obj is None:
+            continue
+        try:
+            local_path = h_obj.get_localFilePath()
+            if local_path and os.path.exists(local_path):
+                os.remove(local_path)
+            idx_path = f"{local_path}.idx"
+            if os.path.exists(idx_path):
+                os.remove(idx_path)
+        except Exception:
+            pass
+
+
+def _fast_subset_2d(ds, cache_key, min_lat, max_lat, min_lon, max_lon):
+    """Caches 2D curvilinear (y, x) bounding box slices while keeping latitude/longitude."""
+    keep_coords = {'latitude', 'longitude'}
+    if 'y' in ds.dims and 'x' in ds.dims:
+        if cache_key not in _SLICE_CACHE:
+            lat_vals = ds.latitude.values
+            lon_vals = ds.longitude.values
+            if min_lon < 0 and lon_vals.max() > 180:
+                lon_vals = ((lon_vals + 180) % 360) - 180
+            elif min_lon >= 0 and lon_vals.min() < 0:
+                lon_vals = lon_vals % 360
+
+            valid_y, valid_x = np.where(
+                (lat_vals >= min_lat) & (lat_vals <= max_lat) &
+                (lon_vals >= min_lon) & (lon_vals <= max_lon)
+            )
+            _SLICE_CACHE[cache_key] = (
+                slice(int(valid_y.min()), int(valid_y.max()) + 1),
+                slice(int(valid_x.min()), int(valid_x.max()) + 1),
+            )
+        y_sl, x_sl = _SLICE_CACHE[cache_key]
+        ds_sub = ds.isel(y=y_sl, x=x_sl)
+        extra_coords = [c for c in ds_sub.coords if c not in ds_sub.dims and c not in keep_coords]
+        return ds_sub.drop_vars(extra_coords)
+
+    lat_slice = slice(max_lat, min_lat) if float(ds.latitude.values.item(0)) > float(ds.latitude.values.item(-1)) else slice(min_lat, max_lat)
+    ds_sub = ds.sel(latitude=lat_slice, longitude=slice(min_lon, max_lon))
+    extra_coords = [c for c in ds_sub.coords if c not in ds_sub.dims and c not in keep_coords]
+    return ds_sub.drop_vars(extra_coords)
+
+
+def AddMapData_Optimized(ax, extents, draw_counties=False):
+    """Speeds up geo-axes bounding properties allocation."""
+    ax.add_feature(COASTLINE, linewidth=0.8)
+    ax.add_feature(BORDERS, linestyle=':', linewidth=0.8)
+    ax.add_feature(STATES, linestyle='-', linewidth=0.8)
+    if draw_counties:
+        ax.add_feature(COUNTIES_LAYER, linewidth=0.3, edgecolor='gray')
+    ax.set_extent(extents, crs=PROJ_PC)
+
+
+def RenderGenericContourSubplot(ax, x_p, y_p, extents, var, levels, cmap, title, cbar_ticks, var2=None, levels2=20, fmt='%1.0f', clabel_sz=25, facecolor='whitesmoke', alpha=1.0, draw_counties=False):
+    """Consolidated canvas rendering driver utilizing pre-projected spatial arrays."""
+    c1 = ax.contourf(x_p, y_p, var, levels=levels, cmap=cmap, alpha=alpha, antialiased=False)
+
+    if cbar_ticks is not None:
+        valid_ticks = [t for t in cbar_ticks if levels[0] <= t <= levels[-1]]
+        cbar = plt.colorbar(c1, ax=ax, location='bottom', pad=0.05)
+        cbar.set_ticks(valid_ticks)
+        cbar.set_ticklabels(valid_ticks)
+        cbar.ax.set_xlim(levels[0], levels[-1])
+        cbar.ax.tick_params(labelsize=20)
+
+    if var2 is not None:
+        CS1 = ax.contour(x_p, y_p, var2, levels=levels2, colors=('k',), linewidths=1.5)
+        plt.clabel(CS1, inline='true', fmt=fmt, fontsize=clabel_sz)
+
+    ax.set_title(title, fontsize=35)
+    ax.set_facecolor(facecolor)
+    AddMapData_Optimized(ax, extents, draw_counties=draw_counties)
+
+
+def _plot_layer_if_present(ax, x_p, y_p, arr, levels, cmap):
+    """Skips expensive contourf triangulation when an array has no values above threshold."""
+    if np.nanmax(arr) > levels[0]:
+        ax.contourf(x_p, y_p, arr, levels=levels, cmap=cmap, antialiased=False)
+
+
+def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multiplier3, Multiplier6, Multiplier12, TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior):
+    model_upper = Model.upper()
+    print(f"-> Initiating In-Memory Matrix Post-Processing for: {Model} F{FCST_period:03d}")
+
+    import time
+    t0 = time.perf_counter()
+
+    try:
+        pressure1 = ds['isobaricInhPa']
+        if model_upper in ("GEM", "GDPS", "HRDPS"):
+            surface_press = (ds['PS'] if 'PS' in ds else ds['sp']) / 100
+            temperature_levels = ds['AirTemp'] if 'AirTemp' in ds else ds['t']
+            surface_Uwind = ds['UGRD'] if 'UGRD' in ds else ds['u10']
+            surface_Vwind = ds['VGRD'] if 'VGRD' in ds else ds['v10']
+        else:
+            surface_press = ds['sp'] / 100
+            temperature_levels = ds['t']
+            surface_Uwind = ds['u10']
+            surface_Vwind = ds['v10']
+
+        rh_levels = ds['r']
+        if model_upper in ("RAP", "HRRR"):
+            SLP = ds['mslma'] / 100
+        elif model_upper == "GEFS_MEAN":
+            SLP = ds['prmsl'] / 100
+        elif model_upper in ("ECMWF_HRES", "ECMWF"):
+            SLP = ds['msl'] / 100
+        elif model_upper in ("GEM", "GDPS", "HRDPS"):
+            SLP = (ds['PRMSL'] if 'PRMSL' in ds else ds['prmsl']) / 100
+        else:
+            SLP = ds['mslet'] / 100
+        Wind = np.sqrt(surface_Uwind**2 + surface_Vwind**2)
+
+        surface_temp = ds['t2m']
+        if model_upper in ("ECMWF_HRES", "ECMWF"):
+            surface_Td = ds['d2m'] if 'd2m' in ds else ds['2d']
+            surface_rh = mpcalc.relative_humidity_from_dewpoint(surface_temp, surface_Td).metpy.dequantify() * 100.0
+        else:
+            surface_rh = ds['r2']
+
+        if FCST_period < 1:
+            TP1 = 0.00
+        else:
+            TP = ds['tp']
+            if model_upper in ("ECMWF_HRES", "ECMWF"):
+                TP1 = (TP * 1000.0) / 25.4
+            else:
+                TP1 = TP / 25.4
+
+        geopotential_levels = ds['gh']
+        if model_upper in ("ECMWF_HRES", "ECMWF"):
+            surface_geopotential = ds['z'] / 9.80665
+        else:
+            surface_geopotential = ds['orog']
+        topo = surface_geopotential
+
+        tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
+        tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
+
+    except KeyError as e:
+        print(f"Error: Variable {e} not found in the dataset. Available: {list(ds.data_vars)}")
+        sys.exit(1)
+
+    tw_SFC_np = tw_SFC.values
+    topo_np = topo.values
+    tw_c_np = tw_levels.values
+    height_np = geopotential_levels.values
+    rh_c_np = rh_levels.values
+    tmp_c_np = temperature_levels.values
+
+    aboveTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
+    warmLayerTop_np = np.zeros_like(tw_SFC_np, dtype=bool)
+    LayerAloft_np = np.zeros_like(tw_SFC_np)
+    bottomGH_np = np.zeros_like(tw_SFC_np)
+    totalAllowedLayers_np = np.zeros_like(tw_SFC_np)
+    totalEnergyAloft_np = np.zeros_like(tw_SFC_np)
+    totalEnergyFull_np = np.zeros_like(tw_SFC_np)
+    totalNegativeEnergy_np = np.zeros_like(tw_SFC_np)
+    sfcEnergy_np = np.zeros_like(tw_SFC_np)
+
+    num_levels = height_np.shape[0]
+
+    for p_idx in range(num_levels - 1):
+        wasBelowGround_np = ~aboveTop_np
+        aboveBottom_np = (height_np[p_idx] > topo_np) & wasBelowGround_np
+        computed_sfc = layerEnergy.computeLayerEnergy(height_np[p_idx], topo_np, tw_c_np[p_idx], tw_SFC_np)
+        sfcEnergy_np = np.where(aboveBottom_np, computed_sfc, sfcEnergy_np)
+        layerEnergy1_np = layerEnergy.computeLayerEnergy(height_np[p_idx + 1], height_np[p_idx], tw_c_np[p_idx + 1], tw_c_np[p_idx])
+        percentUsed_np = np.clip((height_np[p_idx + 1] - 610. - topo_np) / (height_np[p_idx + 1] - height_np[p_idx]), 0, 1)
+        aboveTop_np |= aboveBottom_np
+        layerEnergyAloft_np = layerEnergy1_np * percentUsed_np
+
+        totalEnergyAloft_np += layerEnergy.calcPositiveEnergy(layerEnergyAloft_np, height_np[p_idx], topo_np)
+        totalEnergyFull_np += layerEnergy.calcPositiveEnergy(layerEnergy1_np, height_np[p_idx], topo_np)
+
+        wasBelowWarmLayer_np = ~warmLayerTop_np
+        warmLayerBottom_np = (layerEnergy1_np > 0) & wasBelowWarmLayer_np & (height_np[p_idx] > topo_np + 610)
+        LayerAloft_np = np.where(wasBelowWarmLayer_np, layerEnergy1_np, LayerAloft_np)
+        layerEnergy2_np = np.where(height_np[p_idx] <= topo_np, 0, LayerAloft_np)
+        totalNegativeEnergy_np += layerEnergy.calcNegativeEnergy(layerEnergy2_np, height_np[p_idx], topo_np)
+        warmLayerTop_np |= warmLayerBottom_np
+
+    sfcEnergyPos_np = np.where(sfcEnergy_np < 0, 0, sfcEnergy_np)
+    sfcEnergyNeg_np = np.where(sfcEnergy_np > 0, 0, sfcEnergy_np)
+    totalEnergyFull_np += sfcEnergyPos_np
+    totalNegativeEnergy_np += sfcEnergyNeg_np
+    totalNegativeEnergy_np = np.where(wasBelowWarmLayer_np, 0, totalNegativeEnergy_np)
+
+    temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
+    rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
+    ProbIcePresent_np = np.zeros_like(tw_SFC_np)
+    allowableMaxGH_np = np.copy(height_np[num_levels - 1])
+    bottomGHrhDry_np = rh_c_np[0] < 75
+    layerRH_np = np.zeros_like(tw_SFC_np)
+
+    for i in range(num_levels - 1):
+        currentLevelGH_np = height_np[i]
+        currentLevelGHrhDry_np = rh_c_np[i] < 75
+        if i > 1:
+            currentLevelGHrhDry_np |= (rh_c_np[i - 1] < 75)
+        if i > 2:
+            currentLevelGHrhDry_np |= (rh_c_np[i - 2] < 75)
+
+        Mask_np = (currentLevelGHrhDry_np & bottomGHrhDry_np & ((currentLevelGH_np - bottomGH_np) > 1500) & (bottomGH_np < allowableMaxGH_np))
+        allowableMaxGH_np = np.where(Mask_np, bottomGH_np, allowableMaxGH_np)
+        bottomGH_np = np.where(~currentLevelGHrhDry_np, currentLevelGH_np, bottomGH_np)
+        bottomGHrhDry_np = np.where(bottomGH_np > 0, currentLevelGHrhDry_np, bottomGHrhDry_np)
+
+        mask_topo = ((height_np[i] - topo_np) > 0) & ((height_np[i] - topo_np) <= 1000)
+        totalAllowedLayers_np[mask_topo] += 1
+        layerRH_np = np.where(mask_topo, (layerRH_np + rh_c_np[i]), layerRH_np)
+
+    for requestedTemp in temperatureListAboveZero:
+        prevRH_np = None
+        prevTemp_np = None
+        neg_req_temp = -requestedTemp
+        for i in range(num_levels - 1):
+            maskAboveGround_np = height_np[i] > topo_np
+            temp_np = tmp_c_np[i] - 273.15
+            prevMaskAboveGround_np = height_np[i - 1] > topo_np if i > 0 else maskAboveGround_np
+            MaskHeightBelowMax_np = height_np[i] <= allowableMaxGH_np
+
+            if prevRH_np is not None:
+                diff_t = temp_np - prevTemp_np
+                div_barrier = np.where(diff_t == 0, 1e-5, diff_t)
+                slope_np = (rh_c_np[i] - prevRH_np) / div_barrier
+                intercept_np = rh_c_np[i] - slope_np * temp_np
+                rhRequestedTemp_np = slope_np * neg_req_temp + intercept_np
+                MaskRHHigher_np = rhRequestedTemp_np > rhGrid_np[requestedTemp]
+
+                base_mask = MaskHeightBelowMax_np & maskAboveGround_np & prevMaskAboveGround_np & MaskRHHigher_np
+                Mask_a = base_mask & (prevTemp_np < neg_req_temp) & (temp_np > neg_req_temp)
+                Mask_b = base_mask & (prevTemp_np > neg_req_temp) & (temp_np < neg_req_temp)
+                rhGrid_np[requestedTemp] = np.where(Mask_a | Mask_b, rhRequestedTemp_np, rhGrid_np[requestedTemp])
+            else:
+                Mask_init = (MaskHeightBelowMax_np & maskAboveGround_np & (temp_np == neg_req_temp) & (rh_c_np[i] > rhGrid_np[requestedTemp]))
+                rhGrid_np[requestedTemp] = np.where(Mask_init, rh_c_np[i], rhGrid_np[requestedTemp])
+            prevTemp_np = temp_np
+            prevRH_np = rh_c_np[i]
+
+        rhGrid_np[requestedTemp] = ProbIceStuff.rhWaterToIce(rhGrid_np[requestedTemp], neg_req_temp)
+        probIceForTemp_np = (rhGrid_np[requestedTemp] / 100 * ProbIceStuff.probIceForTemp(requestedTemp) / 100) * 100
+        ProbIcePresent_np = np.where(probIceForTemp_np > ProbIcePresent_np, probIceForTemp_np, ProbIcePresent_np)
+
+    totalEnergyFull = xr.DataArray(totalEnergyFull_np, coords=surface_temp.coords, dims=surface_temp.dims)
+    totalEnergyAloft = xr.DataArray(totalEnergyAloft_np, coords=surface_temp.coords, dims=surface_temp.dims)
+    totalNegativeEnergy = xr.DataArray(totalNegativeEnergy_np, coords=surface_temp.coords, dims=surface_temp.dims)
+    ProbIcePresent = xr.DataArray(ProbIcePresent_np, coords=surface_temp.coords, dims=surface_temp.dims)
+    layerRH = xr.DataArray(layerRH_np, coords=surface_temp.coords, dims=surface_temp.dims)
+    totalAllowedLayers = xr.DataArray(totalAllowedLayers_np, coords=surface_temp.coords, dims=surface_temp.dims)
+
+    MaxTAloft1 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 609.6)
+    ProbIcePresent = xr.where(MaxTAloft1 < -14, 100, ProbIcePresent)
+    ProbIcePresent = xr.where((layerRH / totalAllowedLayers) < 85, 100, ProbIcePresent)
+
+    if model_upper == "GEFS_MEAN":
+        ProbIcePresent = xr.where(surface_rh <= 60, 100, ProbIcePresent)
+        MaxTAloft2 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 915)
+        ProbIcePresent = xr.where(MaxTAloft2 < -10, 100, ProbIcePresent)
+
+    ProbIcePresent = ProbIcePresent.clip(0, 100)
+
+    if model_upper == "NAM_NEST":
+        if FCST_period <= 1 or Multiplier3 % 1 == 0:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    elif model_upper in ("RAP", "HRRR", "RRFS", "HRDPS"):
+        if FCST_period <= 1:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    elif model_upper == "GEFS_MEAN":
+        if FCST_period <= 3 or Multiplier6 % 1 == 0:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    elif model_upper == "NAM":
+        if FCST_period <= 3 or Multiplier12 % 1 == 0:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    elif model_upper == "GFS":
+        if FCST_period == 0:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        elif FCST_period % 6 == 3:
+            TPTimeNOW = TP1
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+        elif FCST_period % 6 == 0:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    elif model_upper in ("ECMWF_HRES", "ECMWF", "GEM", "GDPS"):
+        if FCST_period <= 3:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    else:
+        if FCST_period <= 3:
+            TPTimeNOW = TP1
+            ProbIceTimePrior = ProbIcePresent
+        else:
+            TPTimeNOW = TP1 - TPTimePrior
+            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+
+    ProbRA = MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
+    ProbFZRA = MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
+    ProbSN = MBG_Ptypes.executeProbSN(totalEnergyFull, totalEnergyAloft, ProbIceTimePrior, TPTimeNOW, tw_SFC)
+    ProbPL = MBG_Ptypes.executeProbPL(totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC)
+
+    FZRA_amounts = MBG_Ptypes.executeFZRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, Wind, tw_SFC)
+    PL_amounts = MBG_Ptypes.executePLAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    SN_amounts = MBG_Ptypes.executeSNAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, tw_SFC)
+    RA_amounts = MBG_Ptypes.executeRAAmounts(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, tw_SFC)
+
+    
+    if hasattr(SN_AmountTotal, "values"):
+        SN_AmountTotal = SN_AmountTotal.values
+    if hasattr(FZRA_AmountTotal, "values"):
+        FZRA_AmountTotal = FZRA_AmountTotal.values
+
+    if isinstance(SN_AmountTotal, (int, float)) or SN_AmountTotal is None:
+        SN_AmountTotal = np.zeros_like(surface_temp.values)
+    if isinstance(FZRA_AmountTotal, (int, float)) or FZRA_AmountTotal is None:
+        FZRA_AmountTotal = np.zeros_like(surface_temp.values)
+
+    sn_step_values = np.nan_to_num(np.asarray(SN_amounts))
+    fzra_step_values = np.nan_to_num(np.asarray(FZRA_amounts))
+
+    if sn_step_values.shape != SN_AmountTotal.shape:
+        if sn_step_values.ndim == 3 and sn_step_values.shape[0] == 1:
+            sn_step_values = np.squeeze(sn_step_values, axis=0)
+        else:
+            sn_step_values = np.resize(sn_step_values, SN_AmountTotal.shape)
+
+    if fzra_step_values.shape != FZRA_AmountTotal.shape:
+        if fzra_step_values.ndim == 3 and fzra_step_values.shape[0] == 1:
+            fzra_step_values = np.squeeze(fzra_step_values, axis=0)
+        else:
+            fzra_step_values = np.resize(fzra_step_values, FZRA_AmountTotal.shape)
+
+    if model_upper in ("RAP", "HRRR", "NAM_NEST", "RRFS", "HRDPS"):
+        if FCST_period <= 1:
+            SN_AmountTotal = sn_step_values
+            FZRA_AmountTotal = fzra_step_values
+        else:
+            SN_AmountTotal += sn_step_values
+            FZRA_AmountTotal += fzra_step_values
+    else:
+        if FCST_period <= 3:
+            SN_AmountTotal = sn_step_values
+            FZRA_AmountTotal = fzra_step_values
+        else:
+            SN_AmountTotal += sn_step_values
+            FZRA_AmountTotal += fzra_step_values
+
+    SN_AmountTotal = xr.DataArray(SN_AmountTotal, coords=surface_temp.coords, dims=surface_temp.dims)
+    FZRA_AmountTotal = xr.DataArray(FZRA_AmountTotal, coords=surface_temp.coords, dims=surface_temp.dims)
+
+    RAType = MBG_Ptypes.executeDominantRAPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    SNType = MBG_Ptypes.executeDominantSNPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    FZRAType = MBG_Ptypes.executeDominantFZRAPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    PLType = MBG_Ptypes.executeDominantPLPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    FZRAPLMixType = MBG_Ptypes.executeDominantFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    SNPLMixType = MBG_Ptypes.executeDominantSNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    SNFZRAMixType = MBG_Ptypes.executeDominantSNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    SNFZRAPLMixType = MBG_Ptypes.executeDominantSNFZRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RASNMixType = MBG_Ptypes.executeDominantRASNMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RAPLMixType = MBG_Ptypes.executeDominantRAPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RASNPLMixType = MBG_Ptypes.executeDominantRASNPLMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RAFZRAMixType = MBG_Ptypes.executeDominantRAFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RASNFZRAMixType = MBG_Ptypes.executeDominantRASNFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RAPLFZRAMixType = MBG_Ptypes.executeDominantRAPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+    RASNPLFZRAMixType = MBG_Ptypes.executeDominantRASNPLFZRAMixPtype(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW)
+
+    # ... (download + physics) ...
+    t1 = time.perf_counter()
+
+    tw_SFCc = tw_SFC.values - 273.15
+    lons = surface_temp.longitude.values
+    lats = surface_temp.latitude.values
+
+    n_extent, s_extent, w_extent, e_extent = (44, 38, -92, -86) if model_upper in ("HRRR", "RRFS", "HRDPS") else (45, 36, -94, -85)
+    extents = [w_extent, e_extent, s_extent, n_extent]
+
+    if model_upper in ("GFS", "ECMWF_HRES", "ECMWF", "GEM", "GDPS") or lons.ndim == 1:
+        stride = 1
+    else:
+        stride = 3 if model_upper in ("HRRR", "RRFS", "HRDPS") else 2
+
+    if model_upper not in _PROJ_CACHE:
+        if model_upper in ("GFS", "ECMWF_HRES", "ECMWF", "GEM", "GDPS") or lons.ndim == 1:
+            lon_mesh, lat_mesh = np.meshgrid(lons[::stride], lats[::stride])
+        else:
+            lon_mesh, lat_mesh = lons[::stride, ::stride], lats[::stride, ::stride]
+        transformed_coords = PROJ_PC.transform_points(ccrs.PlateCarree(), lon_mesh, lat_mesh)
+        _PROJ_CACHE[model_upper] = (transformed_coords[..., 0], transformed_coords[..., 1])
+
+    x_projected, y_projected = _PROJ_CACHE[model_upper]
+    totalEnergyFullPlot = np.clip(totalEnergyFull.values[::stride, ::stride], 0, 20)
+    totalNegativeEnergyPlot = totalNegativeEnergy.values[::stride, ::stride] * -1
+
+    test = plt.figure(figsize=(56, 30))
+
+    # Panel 1: Melting Energy
+    ax = test.add_subplot(2, 5, 1, projection=PROJ_PC)
+    RenderGenericContourSubplot(ax, x_projected, y_projected, extents, totalEnergyFullPlot, np.linspace(0.001, 20, 11), plt.cm.winter, 'Total Melting Energy', [1, 5, 10, 15, 20], var2=totalEnergyFull.values[::stride, ::stride], levels2=[0,5,10,20,50,100,250,500], facecolor='aliceblue', draw_counties=True)
+
+    # Panel 2: Matrix Type Composition (skips empty precipitation layers)
+    ax2 = test.add_subplot(2, 5, 2, projection=PROJ_PC)
+    ptype_layers = [
+        (FZRAType.values[::stride, ::stride], np.linspace(0.001, 0.7, 15), CMAP_RED),
+        (PLType.values[::stride, ::stride], np.linspace(0.001, 0.5, 7), CMAP_PURPLE),
+        (RAType.values[::stride, ::stride], np.linspace(0.001, 1, 7), plt.cm.Greens),
+        (SNType.values[::stride, ::stride], np.linspace(0.001, 0.7, 7), plt.cm.cool),
+        (FZRAPLMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_FZRAPL),
+        (SNFZRAPLMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_SNFZRAPL),
+        (SNPLMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_SNPL),
+        (SNFZRAMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_SNFZRA),
+        (RASNMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RASN),
+        (RASNPLMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RASNPL),
+        (RAPLMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RASNPL),
+        (RAFZRAMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RED),
+        (RASNFZRAMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RED),
+        (RAPLFZRAMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RED),
+        (RASNPLFZRAMixType.values[::stride, ::stride], np.linspace(0.001, 1, 7), CMAP_RED),
+    ]
+    for arr_layer, lvls, cm in ptype_layers:
+        _plot_layer_if_present(ax2, x_projected, y_projected, arr_layer, lvls, cm)
+
+    CS_SLP = ax2.contour(x_projected, y_projected, SLP.values[::stride, ::stride], colors=('r',), linewidths=3)
+    plt.clabel(CS_SLP, inline='true', fmt='%1.0f', fontsize=25)
+    ax2.set_title('MBG Ptypes and MSLP', fontsize=35)
+    AddMapData_Optimized(ax2, extents, draw_counties=True)
+    ax2.legend(
+        handles=LEGEND_ELEMENTS, loc='upper center', bbox_to_anchor=(0.5, -0.1),
+        ncol=3, fontsize=20, frameon=True, facecolor='white', edgecolor='gray'
+    )
+
+    # Panels 3 to 5
+    ax = test.add_subplot(2, 5, 3, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, RA_amounts.values[::stride, ::stride],
+        np.linspace(0.001, 1, 21), plt.cm.gist_ncar, 'Rain Amounts (SFC Tw Contoured)',
+        [0.01, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00],
+        var2=tw_SFCc[::stride, ::stride], levels2=[-10, -5, -3, -1, 0, 1, 3, 5, 10], draw_counties=False
+    )
+
+    ax = test.add_subplot(2, 5, 4, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, SN_amounts.values[::stride, ::stride],
+        np.linspace(0.001, 6, 13), CMAP_SNOW, 'Snow Amounts (10:1)',
+        [0.1, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        var2=SN_amounts.values[::stride, ::stride], levels2=np.linspace(0, 6.0, 7), draw_counties=True
+    )
+
+    ax = test.add_subplot(2, 5, 5, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, SN_AmountTotal.values[::stride, ::stride],
+        np.linspace(0.001, 10, 21), CMAP_SNOW_TOTAL, 'Snow Total Amounts (10:1 Ratio)',
+        [0.1, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+        var2=SN_AmountTotal.values[::stride, ::stride], levels2 = np.concatenate([np.arange(0, 7, 1), np.arange(8, 16, 2)]), draw_counties=True
+    )
+
+    # Panels 6 to 10
+    ax = test.add_subplot(2, 5, 6, projection=PROJ_PC)
+    RenderGenericContourSubplot(ax, x_projected, y_projected, extents, ProbIcePresent.values[::stride, ::stride], np.linspace(0, 100, 21), plt.cm.gist_rainbow, 'Prob Ice (SFC Tw Contoured)', [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], var2=tw_SFCc[::stride, ::stride], levels2=[-10, -5,-3, -1, 0, 1, 3, 5, 10], draw_counties=True)
+
+    ax = test.add_subplot(2, 5, 7, projection=PROJ_PC)
+    RenderGenericContourSubplot(ax, x_projected, y_projected, extents, totalNegativeEnergyPlot, np.linspace(0.001, 300, 13), plt.cm.cool, 'Refreeze Energy (ME Aloft Contoured)', list((25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300)), var2=totalEnergyAloft.values[::stride, ::stride], levels2=[0,5,10,20,50,100,250,500], draw_counties=True)
+
+
+    ax = test.add_subplot(2, 5, 8, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, PL_amounts.values[::stride, ::stride],
+        np.linspace(0.01, 1, 11), CMAP_PL, 'PL Amounts (2:1 ratio)',
+        [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+        var2=PL_amounts.values[::stride, ::stride], levels2=np.linspace(0.2, 1, 5),
+        fmt='%.1f', clabel_sz=20, alpha=0.9, draw_counties=False
+    )
+
+    ax = test.add_subplot(2, 5, 9, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, FZRA_amounts.values[::stride, ::stride],
+        np.linspace(0.001, 0.5, 11), CMAP_ICE, 'FZRA Amounts (FRAM)',
+        [0.01, 0.1, 0.2, 0.3, 0.4, 0.5],
+        var2=FZRA_amounts.values[::stride, ::stride], levels2=np.linspace(0.05, 0.5, 11),
+        fmt='%.2f', draw_counties=True
+    )
+
+    ax = test.add_subplot(2, 5, 10, projection=PROJ_PC)
+    RenderGenericContourSubplot(
+        ax, x_projected, y_projected, extents, FZRA_AmountTotal.values[::stride, ::stride],
+        np.linspace(0.001, 1.0, 21), CMAP_ICE_TOTAL, 'Total FZRA Amounts (FRAM)',
+        [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+        var2=FZRA_AmountTotal.values[::stride, ::stride], levels2=np.linspace(0.05, 1.0, 11),
+        fmt='%.2f', draw_counties=True
+    )
+ #   AddMapData_Optimized(ax, extents, draw_counties=True)
+
+#    plt.figtext(0.58, 0.92, f"{Model} Model {date_for_filename} Run", ha="right", fontsize=40, bbox={"facecolor": "white", "alpha": 0.5, "pad": 5})
+#    plt.figtext(0.20, 0.92, f"FCST Hour {FCST_period}", ha="right", fontsize=35)
+    run_dt = datetime.strptime(date_for_filename, '%Y%m%d_%H')
+    valid_dt = run_dt + timedelta(hours=FCST_period)
+    valid_str = valid_dt.strftime('%a %Y-%m-%d %H:00 UTC')
+    run_hour_str = run_dt.strftime('%H')
+
+    plt.figtext(0.58, 0.92, f"{Model} Model {date_for_filename} Run", ha="right", fontsize=40, bbox={"facecolor": "white", "alpha": 0.5, "pad": 5})
+    plt.figtext(0.12, 0.92, f"FCST Hour {FCST_period} | Valid: {valid_str}", ha="left", fontsize=35)
+
+    REPO_ROOT = Path(__file__).resolve().parent.parent
+    base_dir = REPO_ROOT / "public" / "PlanViewFiles"
+    folder_name = f"{Modela}_{run_hour_str}Z_WinterPrecipAmounts"
+    output_dir = base_dir / folder_name
+    output_dir.mkdir(parents=True, exist_ok=True)
+ #   filename_png = f"{Model}_{date_for_filename}_{FCST_period}.png"
+    filename_png = f"{Model}_PtypeAmounts_FCSTHour_{FCST_period}.png"
+    filepath_str = str(output_dir / filename_png)
+
+    try:
+        plt.savefig(filepath_str, format='png', dpi=75, bbox_inches='tight')
+        print(f" -> Successfully exported visualization canvas figure to: {filepath_str}")
+    except OSError as e:
+        if e.errno == 22:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
+                temp_path = temp_file.name
+            plt.savefig(temp_path, format='png', dpi=75, bbox_inches='tight')
+            shutil.move(temp_path, filepath_str)
+        else:
+            raise e
+        
+    # ... (plt.figure + 10 subplots + plt.savefig) ...
+    t2 = time.perf_counter()
+    print(f"Download+Physics: {t1 - t0:.2f}s | Plotting+Save: {t2 - t1:.2f}s")
+    plt.close(test)
+    ds.close()
+    return Multiplier3, Multiplier6, Multiplier12, TP1, SN_AmountTotal, FZRA_AmountTotal, ProbIcePresent
+
+
+def process_standard_model(fcst_period, model_run_date, date_for_filename, model_a):
+    """Thread-safe network download for NAM, NAM_NEST, GFS, and RAP."""
+    surface_vars = [":RH:2 m", ":TMP:2 m", ":PRES:surface", ":HGT:surface", ":UGRD:10 m", ":VGRD:10 m"]
+    model_upper = model_a.upper()
+
+    if model_upper == "RAP":
+        surface_vars.append(":MSLMA:mean sea level")
+        if fcst_period > 0:
+            surface_vars.append(":APCP:surface:0-")
+##    elif model_upper == "GFS":
+##        surface_vars.append(":MSLET:mean sea level")
+##        if fcst_period > 0:
+##            # Match the exact 3-hr / 6-hr GFS bucket (e.g. "0-3 hour acc" or "3-6 hour acc")
+##            bucket_start = 0 if (fcst_period % 6 == 3) else (fcst_period - 3)
+##            surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
+    elif model_upper == "GFS":
+        surface_vars.append(":MSLET:mean sea level")
+        if fcst_period > 0:
+            bucket_start = ((fcst_period - 1) // 6) * 6
+            surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
+            
+    else:
+        surface_vars.append(":MSLET:mean sea level")
+        if fcst_period > 0:
+            surface_vars.append(":APCP:surface")
+
+    if model_upper == "NAM":
+        model_b, x, product = "NAM", 25, "awphys"
+    elif model_upper == "NAM_NEST":
+        model_b, x, product = "NAM", 25, "conusnest.hiresf"
+    elif model_upper == "GFS":
+        model_b, x, product = "GFS", 50, "pgrb2.0p25"
+    elif model_upper == "RAP":
+        model_b, x, product = "RAP", 25, "awp130pgrb"
+
+    save_dir = f'./{model_a}/'
+    os.makedirs(save_dir, exist_ok=True)
+
+    H = Herbie(model_run_date, model=model_b, product=product, fxx=fcst_period, priority=["aws"], save_dir=save_dir)
+    if H.grib is None:
+        print(f"{model_upper} hour {fcst_period} not yet available on AWS.")
+        return None, model_b
+
+    pressure_levels = []
+    for level in range(800, 1001, 25):
+        pressure_levels += [f":TMP:{level} mb:", f":HGT:{level} mb:", f":RH:{level} mb:"]
+    for level in range(400, 800, x):
+        pressure_levels += [f":TMP:{level} mb:", f":HGT:{level} mb:", f":RH:{level} mb:"]
+
+    search_string = "|".join(surface_vars + pressure_levels)
+    try:
+        local_subset = H.download(search=search_string, overwrite=True, verbose=False)
+        return (H, str(local_subset)), model_b
+    except Exception as e:
+        print(f"Error downloading {model_a} hour {fcst_period}: {e}")
+        _cleanup_herbie_files([H])
+        return None, model_b
+
+
+def _decode_standard_herbie(download_payload, model_upper):
+    """Decodes the pre-subsetted local GRIB2 file on the main thread (eccodes-safe)."""
+    H, local_subset = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, 264.0, 277.0
+    try:
+        ds_list = cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""})
+
+        merged_vars = {}
+        ref_coords = {}
+
+        for ds in ds_list:
+            if 'isobaricInhPa' in ds.dims:
+                ds = ds.sel(isobaricInhPa=ds.isobaricInhPa != 2)
+            elif 'isobaricInhPa' in ds.coords and float(ds.isobaricInhPa.values) == 2.0:
+                continue
+
+            ds_sub = _fast_subset_2d(ds, model_upper, min_lat, max_lat, min_lon, max_lon)
+
+            if 'latitude' not in ref_coords and 'latitude' in ds_sub.coords:
+                ref_coords['latitude'] = ds_sub.coords['latitude']
+            if 'longitude' not in ref_coords and 'longitude' in ds_sub.coords:
+                ref_coords['longitude'] = ds_sub.coords['longitude']
+            if 'isobaricInhPa' in ds_sub.dims and 'isobaricInhPa' not in ref_coords:
+                ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
+
+            for var_name, da in ds_sub.data_vars.items():
+                # Strip all scalar metadata coords (step, valid_time, surface, heightAboveGround, etc.)
+                drop_c = [c for c in da.coords if c not in da.dims]
+                merged_vars[var_name] = da.drop_vars(drop_c)
+
+        ds_final = xr.Dataset(merged_vars, coords=ref_coords)
+        if 'isobaricInhPa' in ds_final.dims:
+            ds_final = ds_final.sortby('isobaricInhPa', ascending=False)
+        return ds_final.load()
+    except Exception as e:
+        print(f"Error decoding {model_upper} dataset: {e}")
+        return None
+    finally:
+        for ds in locals().get("ds_list", []):
+            try:
+                ds.close()
+            except Exception:
+                pass
+        if local_subset and os.path.exists(local_subset):
+            try:
+                os.remove(local_subset)
+            except OSError:
+                pass
+        _cleanup_herbie_files([H])
+
+
+def process_hrrr_model(fcst_period, model_run_date, date_for_filename):
+    """Thread-safe network download of subsetted HRRR prs GRIB2 file."""
+    surface_vars = [
+        ":RH:2 m above ground:", ":TMP:2 m above ground:",
+        ":MSLMA:mean sea level:", ":PRES:surface:", ":HGT:surface:",
+        ":UGRD:10 m above ground:", ":VGRD:10 m above ground:"
+    ]
+    if fcst_period > 0:
+        surface_vars.append(":APCP:surface:0-")
+
+    pressure_levels = []
+    for level in range(400, 1001, 25):
+        pressure_levels.extend([f":TMP:{level} mb:", f":HGT:{level} mb:", f":RH:{level} mb:"])
+
+    search_string = "|".join(surface_vars + pressure_levels)
+    save_dir = './HRRR/'
+    os.makedirs(save_dir, exist_ok=True)
+
+    H = Herbie(model_run_date, model="hrrr", product="prs", fxx=fcst_period, priority=["aws"], save_dir=save_dir)
+    if H.grib is None:
+        print(f"HRRR hour {fcst_period} not yet available on AWS.")
+        return None
+
+    try:
+        local_file = H.download(search=search_string, overwrite=True, verbose=False)
+        return ("HRRR", H, str(local_file))
+    except Exception as e:
+        print(f"Error downloading HRRR hour {fcst_period}: {e}")
+        _cleanup_herbie_files([H])
+        return None
+
+
+def _decode_hrrr_herbie(download_payload):
+    """Decodes subsetted HRRR prs GRIB2 file on the main thread (eccodes-safe)."""
+    _, H, prs_path = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 45.0, 264.0, 277.0
+    ds_list = []
+    try:
+        ds_list = cfgrib.open_datasets(prs_path, backend_kwargs={"indexpath": ""})
+
+        merged_vars = {}
+        ref_coords = {}
+
+        for ds in ds_list:
+            if 'isobaricInhPa' in ds.dims:
+                ds = ds.sel(isobaricInhPa=ds.isobaricInhPa != 2)
+            elif 'isobaricInhPa' in ds.coords and float(ds.isobaricInhPa.values) == 2.0:
+                continue
+
+            ds_sub = _fast_subset_2d(ds, "HRRR", min_lat, max_lat, min_lon, max_lon)
+
+            if 'latitude' not in ref_coords and 'latitude' in ds_sub.coords:
+                ref_coords['latitude'] = ds_sub.coords['latitude']
+            if 'longitude' not in ref_coords and 'longitude' in ds_sub.coords:
+                ref_coords['longitude'] = ds_sub.coords['longitude']
+            if 'isobaricInhPa' in ds_sub.dims and 'isobaricInhPa' not in ref_coords:
+                ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
+
+            for var_name, da in ds_sub.data_vars.items():
+                drop_c = [c for c in da.coords if c not in da.dims]
+                merged_vars[var_name] = da.drop_vars(drop_c)
+
+        ds_final = xr.Dataset(merged_vars, coords=ref_coords)
+        if 'isobaricInhPa' in ds_final.dims:
+            ds_final = ds_final.sortby('isobaricInhPa', ascending=False)
+        return ds_final.load()
+    except Exception as e:
+        print(f"Error decoding HRRR dataset: {e}")
+        return None
+    finally:
+        for ds in ds_list:
+            try:
+                ds.close()
+            except Exception:
+                pass
+        if prs_path and os.path.exists(prs_path):
+            try:
+                os.remove(prs_path)
+            except OSError:
+                pass
+        _cleanup_herbie_files([H])
+
+
+def process_rrfs_model(fcst_period, model_run_date, date_for_filename):
+    """Thread-safe network download of subsetted RRFS prslev and 2dfld GRIB2 files."""
+    pressure_levels = [f":{v}:{lvl} mb:" for lvl in range(400, 1001, 25) for v in ("TMP", "HGT", "RH")]
+    prs_search = "|".join(pressure_levels)
+
+    sfc_vars = [
+        ":RH:2 m above ground:", ":TMP:2 m above ground:",
+        ":MSLET:mean sea level:", ":PRES:surface:", ":HGT:surface:",
+        ":UGRD:10 m above ground:", ":VGRD:10 m above ground:"
+    ]
+    if fcst_period > 0:
+        sfc_vars.append(":APCP:surface:")
+    sfc_search = "|".join(sfc_vars)
+
+    save_dir = './RRFS/'
+    os.makedirs(save_dir, exist_ok=True)
+
+    def _download_rrfs_prod(prod, search_str):
+        h_obj = Herbie(model_run_date, model="rrfs", product=prod, domain="conus", fxx=fcst_period, priority=["aws"], save_dir=save_dir)
+        if h_obj.grib is None:
+            return h_obj, None
+        local_file = h_obj.download(search=search_str, overwrite=True, verbose=False)
+        return h_obj, str(local_file)
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as prod_pool:
+            fut_prs = prod_pool.submit(_download_rrfs_prod, "prslev", prs_search)
+            fut_sfc = prod_pool.submit(_download_rrfs_prod, "2dfld", sfc_search)
+            H_prs, prs_path = fut_prs.result()
+            H_sfc, sfc_path = fut_sfc.result()
+    except Exception as e:
+        print(f"Error downloading RRFS hour {fcst_period}: {e}")
+        return None
+
+    if prs_path is None or sfc_path is None:
+        print(f"RRFS hour {fcst_period} not yet available on AWS.")
+        _cleanup_herbie_files([H_prs, H_sfc])
+        return None
+
+    return ("RRFS", H_prs, prs_path, H_sfc, sfc_path)
+
+
+def _decode_rrfs_herbie(download_payload):
+    """Decodes subsetted RRFS GRIB2 files on the main thread (eccodes-safe)."""
+    _, H_prs, prs_path, H_sfc, sfc_path = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 45.0, 264.0, 277.0
+    ds_list = []
+    try:
+        ds_list.extend(cfgrib.open_datasets(prs_path, backend_kwargs={"indexpath": ""}))
+        ds_list.extend(cfgrib.open_datasets(sfc_path, backend_kwargs={"indexpath": ""}))
+
+        merged_vars = {}
+        ref_coords = {}
+
+        for ds in ds_list:
+            if 'isobaricInhPa' in ds.dims:
+                ds = ds.sel(isobaricInhPa=ds.isobaricInhPa != 2)
+            elif 'isobaricInhPa' in ds.coords and float(ds.isobaricInhPa.values) == 2.0:
+                continue
+
+            ds_sub = _fast_subset_2d(ds, "RRFS", min_lat, max_lat, min_lon, max_lon)
+
+            if 'latitude' not in ref_coords and 'latitude' in ds_sub.coords:
+                ref_coords['latitude'] = ds_sub.coords['latitude']
+            if 'longitude' not in ref_coords and 'longitude' in ds_sub.coords:
+                ref_coords['longitude'] = ds_sub.coords['longitude']
+            if 'isobaricInhPa' in ds_sub.dims and 'isobaricInhPa' not in ref_coords:
+                ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
+
+            for var_name, da in ds_sub.data_vars.items():
+                drop_c = [c for c in da.coords if c not in da.dims]
+                merged_vars[var_name] = da.drop_vars(drop_c)
+
+        ds_final = xr.Dataset(merged_vars, coords=ref_coords)
+        if 'isobaricInhPa' in ds_final.dims:
+            ds_final = ds_final.sortby('isobaricInhPa', ascending=False)
+        return ds_final.load()
+    except Exception as e:
+        print(f"Error decoding RRFS dataset: {e}")
+        return None
+    finally:
+        for ds in ds_list:
+            try:
+                ds.close()
+            except Exception:
+                pass
+        for f_p in (prs_path, sfc_path):
+            if f_p and os.path.exists(f_p):
+                try:
+                    os.remove(f_p)
+                except OSError:
+                    pass
+        _cleanup_herbie_files([H_prs, H_sfc])
+
+
+    
+def process_ecmwf_model(fcst_period, model_run_date, date_for_filename, resolution="0p25"):
+    """Thread-safe, multi-mirror retry downloader for ECMWF IFS Open Data (0.25 deg)."""
+    ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
+    levels_str = "|".join([str(lvl) for lvl in ecmwf_levels])
+
+    sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|z|10u|10v"
+    sfc_search = f":({sfc_vars}):sfc:"
+    prs_search = f":(t|gh|r):({levels_str}):pl:"
+    combined_search = f"{sfc_search}|{prs_search}"
+
+    save_dir = './ECMWF_HRES/'
+    os.makedirs(save_dir, exist_ok=True)
+
+    mirror_order = ["ecmwf", "google", "aws"]
+    H = None
+    local_subset = None
+
+    for attempt in range(4):
+        src = mirror_order[attempt % len(mirror_order)]
+        try:
+            H = Herbie(model_run_date, model="ifs", product="oper", resolution=resolution, fxx=fcst_period, priority=[src], save_dir=save_dir)
+            if H.grib is None:
+                continue
+            local_subset = H.download(search=combined_search, overwrite=True, verbose=False)
+            break
+        except Exception as e:
+            if attempt < 3:
+                wait_sec = 2 ** (attempt + 1)
+                print(f"ECMWF hour {fcst_period} retry {attempt + 1}/3 on next mirror after {wait_sec}s ({e})")
+                time.sleep(wait_sec)
+            else:
+                print(f"Error downloading ECMWF hour {fcst_period}: {e}")
+                _cleanup_herbie_files([H])
+                return None
+
+    if local_subset is None:
+        print(f"ECMWF hour {fcst_period} not yet available on any mirror.")
+        return None
+
+    H_z = None
+    local_z = None
+    with _CACHE_LOCK:
+        need_z = (fcst_period > 0 and _ECMWF_CACHE["z"] is None)
+    if need_z:
+        for attempt in range(3):
+            src = mirror_order[attempt % len(mirror_order)]
+            try:
+                H_z = Herbie(model_run_date, model="ifs", product="oper", resolution=resolution, fxx=0, priority=[src], save_dir=save_dir)
+                if H_z.grib is not None:
+                    local_z = H_z.download(search=":z:sfc:", overwrite=True, verbose=False)
+                    break
+            except Exception:
+                time.sleep(2 ** (attempt + 1))
+
+    return ("ECMWF", H, str(local_subset), H_z, str(local_z) if local_z else None)
+
+
+def _decode_ecmwf_herbie(download_payload):
+    """Decodes pre-downloaded ECMWF subset file(s) on the main thread (eccodes-safe)."""
+    _, H, local_subset, H_z, local_z = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, -95.0, -84.0
+    ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
+
+    ds_list = []
+    try:
+        ds_list.extend(cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""}))
+        if local_z and os.path.exists(local_z):
+            ds_list.extend(cfgrib.open_datasets(local_z, backend_kwargs={"indexpath": ""}))
+
+        merged_vars = {}
+        ref_coords = {}
+
+        for ds in ds_list:
+            if float(ds.longitude.max()) > 180:
+                ds = ds.assign_coords(longitude=(((ds.longitude + 180) % 360) - 180)).sortby('longitude')
+
+            lat_slice = slice(max_lat, min_lat) if float(ds.latitude.values.item(0)) > float(ds.latitude.values.item(-1)) else slice(min_lat, max_lat)
+            ds_sub = ds.sel(latitude=lat_slice, longitude=slice(min_lon, max_lon))
+
+            if 'isobaricInhPa' in ds_sub.dims:
+                ds_sub = ds_sub.sel(isobaricInhPa=ds_sub.isobaricInhPa.isin(ecmwf_levels))
+
+            if 'latitude' not in ref_coords and 'latitude' in ds_sub.coords:
+                ref_coords['latitude'] = ds_sub.coords['latitude']
+            if 'longitude' not in ref_coords and 'longitude' in ds_sub.coords:
+                ref_coords['longitude'] = ds_sub.coords['longitude']
+            if 'isobaricInhPa' in ds_sub.dims and 'isobaricInhPa' not in ref_coords:
+                ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
+
+            if "z" in ds_sub.data_vars:
+                with _CACHE_LOCK:
+                    if _ECMWF_CACHE["z"] is None:
+                        drop_z = [c for c in ds_sub["z"].coords if c not in ds_sub["z"].dims]
+                        _ECMWF_CACHE["z"] = ds_sub["z"].drop_vars(drop_z).load()
+
+            for var_name, da in ds_sub.data_vars.items():
+                drop_c = [c for c in da.coords if c not in da.dims]
+                merged_vars[var_name] = da.drop_vars(drop_c)
+
+        with _CACHE_LOCK:
+            cached_z = _ECMWF_CACHE["z"]
+        if cached_z is not None and "z" not in merged_vars:
+            merged_vars["z"] = cached_z
+
+        ds_final = xr.Dataset(merged_vars, coords=ref_coords)
+        if 'isobaricInhPa' in ds_final.dims:
+            ds_final = ds_final.sortby('isobaricInhPa', ascending=False)
+        return ds_final.load()
+    except Exception as e:
+        print(f"Error decoding ECMWF dataset: {e}")
+        return None
+    finally:
+        for ds in ds_list:
+            try:
+                ds.close()
+            except Exception:
+                pass
+        for f_p in (local_subset, local_z):
+            if f_p and os.path.exists(f_p):
+                try:
+                    os.remove(f_p)
+                except OSError:
+                    pass
+        _cleanup_herbie_files([H, H_z])
+
+
+
+def _get_msc_dir_html(step_dir_url):
+    """Fetches and caches MSC Datamart directory HTML listings across hours."""
+    with _CACHE_LOCK:
+        if step_dir_url in _MSC_DIR_CACHE:
+            return _MSC_DIR_CACHE[step_dir_url]
+    req = urllib.request.Request(step_dir_url, headers={"User-Agent": "Mozilla/5.0"})
+    html = urllib.request.urlopen(req, timeout=15).read().decode('utf-8', errors='ignore')
+    with _CACHE_LOCK:
+        _MSC_DIR_CACHE[step_dir_url] = html
+    return html
+
+def process_gem_model(fcst_period, model_run_date, date_for_filename):
+    """Parallelized, retry-verified downloader for GEM Global (GDPS) from MSC Datamart."""
+    levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
+
+    requests_list = [
+        ("AirTemp", "AGL-2m", fcst_period), ("RelativeHumidity", "AGL-2m", fcst_period),
+        ("Pressure", "MSL", fcst_period), ("Pressure", "Sfc", fcst_period),
+        ("WindU", "AGL-10m", fcst_period), ("WindV", "AGL-10m", fcst_period),
+    ]
+    with _CACHE_LOCK:
+        need_orog = (_GEM_CACHE["orog"] is None)
+    if need_orog:
+        requests_list.append(("GeopotentialHeight", "Sfc", 0))
+    if fcst_period > 0:
+        requests_list.append(("Precip-Accum", "Sfc", fcst_period))
+
+    for lvl in levels:
+        lvl_str = f"IsbL-{lvl:04d}"
+        requests_list.extend([
+            ("AirTemp", lvl_str, fcst_period),
+            ("GeopotentialHeight", lvl_str, fcst_period),
+            ("RelativeHumidity", lvl_str, fcst_period),
+        ])
+
+    save_dir = './GEM/'
+    os.makedirs(save_dir, exist_ok=True)
+    d_str, cyc = date_for_filename.split("_")
+    base_url = os.environ.get("GDPS_BASE_URL", f"https://weather.gc.ca{cyc}")
+
+    dir_html_cache = {}
+    for step_hr in set(r[-1] for r in requests_list):
+        dir_html_cache[step_hr] = _get_msc_dir_html(f"{base_url}/{step_hr:03d}/")
+
+    download_tasks = []
+    for var_name, lvl_name, step_hr in requests_list:
+        pattern = rf'href="({d_str}T{cyc}Z_MSC_GDPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
+        match = re.search(pattern, dir_html_cache[step_hr])
+        if match:
+            grib_name = match.group(1)
+            download_tasks.append((var_name, lvl_name, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
+
+    def _download_one(task):
+        var_name, lvl_name, url, local_grib = task
+        for attempt in range(3):
+            try:
+                req_file = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req_file, timeout=30) as resp:
+                    expected_len = resp.headers.get("Content-Length")
+                    data = resp.read()
+                if expected_len is not None and len(data) < int(expected_len):
+                    raise IOError(f"Incomplete download: got {len(data)} of {expected_len} bytes")
+                with open(local_grib, "wb") as out_f:
+                    out_f.write(data)
+                return var_name, lvl_name, local_grib
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
+
+    downloaded_items = []
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        for fut in as_completed([pool.submit(_download_one, t) for t in download_tasks]):
+            try:
+                downloaded_items.append(fut.result())
+            except Exception as dl_err:
+                print(f"Warning: GEM parallel download failed: {dl_err}")
+
+    # Return raw paths so cfgrib/ecCodes runs strictly on the main thread
+    return ("GEM", fcst_period, downloaded_items)
+
+
+def _decode_gem_herbie(download_payload):
+    """Main-thread decoder for GEM Global (GDPS) GRIB2 files (eccodes-safe)."""
+    _, fcst_period, downloaded_items = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, -95.0, -84.0
+
+    sfc_datasets, upper_air_slices = [], {"t": [], "gh": [], "r": []}
+    try:
+        for var_name, lvl_name, local_grib in downloaded_items:
+            try:
+                with xr.open_dataset(local_grib, engine="cfgrib", backend_kwargs={"indexpath": ""}) as ds_raw:
+                    ds = ds_raw.load()
+
+                if var_name == "GeopotentialHeight" and lvl_name == "Sfc":
+                    for v in list(ds.data_vars):
+                        ds = ds.rename({v: "orog"})
+                elif var_name == "Precip-Accum":
+                    for v in list(ds.data_vars):
+                        ds = ds.rename({v: "tp"})
+
+                if float(ds.longitude.max()) > 180:
+                    ds = ds.assign_coords(longitude=(((ds.longitude + 180) % 360) - 180)).sortby('longitude')
+
+                lat_slice = (
+                    slice(max_lat, min_lat)
+                    if float(ds.latitude.values.item(0)) > float(ds.latitude.values.item(-1))
+                    else slice(min_lat, max_lat)
+                )
+                ds_sub = ds.sel(latitude=lat_slice, longitude=slice(min_lon, max_lon))
+
+                if var_name == "GeopotentialHeight" and lvl_name == "Sfc":
+                    with _CACHE_LOCK:
+                        if _GEM_CACHE["orog"] is None:
+                            extra_coords = [c for c in ds_sub["orog"].coords if c not in ds_sub["orog"].dims]
+                            _GEM_CACHE["orog"] = ds_sub["orog"].drop_vars(extra_coords)
+                elif lvl_name.startswith("IsbL-"):
+                    lvl_val = float(lvl_name.split("-")[-1])
+                    for v_key in ("t", "gh", "r"):
+                        if v_key in ds_sub.data_vars:
+                            da = ds_sub[v_key]
+                            if "isobaricInhPa" not in da.dims:
+                                da = da.assign_coords(isobaricInhPa=lvl_val).expand_dims("isobaricInhPa")
+                            extra_coords = [c for c in da.coords if c not in da.dims]
+                            upper_air_slices[v_key].append(da.drop_vars(extra_coords))
+                else:
+                    extra_coords = [c for c in ds_sub.coords if c not in ds_sub.dims]
+                    sfc_datasets.append(ds_sub.drop_vars(extra_coords))
+            except Exception as parse_err:
+                print(f"Warning: Could not parse GEM {var_name} ({lvl_name}): {parse_err}")
+
+        with _CACHE_LOCK:
+            cached_orog = _GEM_CACHE["orog"]
+        if cached_orog is not None:
+            sfc_datasets.append(cached_orog.to_dataset(name="orog"))
+
+        upper_air_merged = [
+            xr.concat(da_list, dim="isobaricInhPa").sortby("isobaricInhPa", ascending=False).to_dataset(name=v_key)
+            for v_key, da_list in upper_air_slices.items() if da_list
+        ]
+        return xr.merge(sfc_datasets + upper_air_merged, compat='override').load()
+    except Exception as e:
+        print(f"Error compiling GEM dataset for hour {fcst_period}: {e}")
+        return None
+    finally:
+        for _, _, f_p in downloaded_items:
+            if f_p and os.path.exists(f_p):
+                try:
+                    os.remove(f_p)
+                except OSError:
+                    pass
+
+
+def process_hrdps_model(fcst_period, model_run_date, date_for_filename):
+    """Parallelized, retry-verified downloader for HRDPS Continental 2.5km from MSC Datamart."""
+    levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
+
+    # HRDPS uses WMO abbreviations (TMP, RH, PRMSL, PRES, UGRD, VGRD, HGT, APCP) and ISBL_XXXX
+    requests_list = [
+        ("TMP", "AGL-2m", fcst_period), ("RH", "AGL-2m", fcst_period),
+        ("PRMSL", "MSL", fcst_period), ("PRES", "Sfc", fcst_period),
+        ("UGRD", "AGL-10m", fcst_period), ("VGRD", "AGL-10m", fcst_period),
+    ]
+    with _CACHE_LOCK:
+        need_orog = (_HRDPS_CACHE["orog"] is None)
+    if need_orog:
+        requests_list.append(("HGT", "Sfc", 0))
+    if fcst_period > 0:
+        requests_list.append(("APCP", "Sfc", fcst_period))
+
+    for lvl in levels:
+        lvl_str = f"ISBL_{lvl:04d}"
+        requests_list.extend([
+            ("TMP", lvl_str, fcst_period),
+            ("HGT", lvl_str, fcst_period),
+            ("RH", lvl_str, fcst_period),
+        ])
+
+    save_dir = './HRDPS/'
+    os.makedirs(save_dir, exist_ok=True)
+    d_str, cyc = date_for_filename.split("_")
+    base_url = os.environ.get("HRDPS_BASE_URL", f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}")
+
+    dir_html_cache = {}
+    for step_hr in set(r[-1] for r in requests_list):
+        dir_html_cache[step_hr] = _get_msc_dir_html(f"{base_url}/{step_hr:03d}/")
+
+    download_tasks = []
+    for var_name, lvl_name, step_hr in requests_list:
+        # Match MSC_HRDPS_ (excluding MSC_HRDPS-WEonG_)
+        pattern = rf'href="(?:\./)?([^"]*MSC_HRDPS_{re.escape(var_name)}_{re.escape(lvl_name)}_[^"]+_PT{step_hr:03d}H\.grib2)"'
+        match = re.search(pattern, dir_html_cache[step_hr])
+        if match:
+            grib_name = os.path.basename(match.group(1))
+            download_tasks.append((var_name, lvl_name, f"{base_url}/{step_hr:03d}/{grib_name}", os.path.join(save_dir, grib_name)))
+
+    if not download_tasks:
+        print(f"Warning: No HRDPS GRIB2 files matched in {base_url}/{fcst_period:03d}/")
+
+    def _download_one(task):
+        var_name, lvl_name, url, local_grib = task
+        for attempt in range(3):
+            try:
+                req_file = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req_file, timeout=30) as resp:
+                    expected_len = resp.headers.get("Content-Length")
+                    data = resp.read()
+                if expected_len is not None and len(data) < int(expected_len):
+                    raise IOError(f"Incomplete download: got {len(data)} of {expected_len} bytes")
+                with open(local_grib, "wb") as out_f:
+                    out_f.write(data)
+                return var_name, lvl_name, local_grib
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
+
+    downloaded_items = []
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        for fut in as_completed([pool.submit(_download_one, t) for t in download_tasks]):
+            try:
+                downloaded_items.append(fut.result())
+            except Exception as dl_err:
+                print(f"Warning: HRDPS parallel download failed: {dl_err}")
+
+    return ("HRDPS", fcst_period, downloaded_items)
+
+
+def _decode_hrdps_herbie(download_payload):
+    """Main-thread decoder for HRDPS Continental 2.5km GRIB2 files (eccodes-safe)."""
+    _, fcst_period, downloaded_items = download_payload
+    min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, -95.0, -84.0
+
+    sfc_datasets, upper_air_slices = [], {"t": [], "gh": [], "r": []}
+    try:
+        for var_name, lvl_name, local_grib in downloaded_items:
+            try:
+                with xr.open_dataset(local_grib, engine="cfgrib", backend_kwargs={"indexpath": ""}) as ds_raw:
+                    ds = ds_raw.load()
+
+                if var_name == "HGT" and lvl_name == "Sfc":
+                    for v in list(ds.data_vars):
+                        ds = ds.rename({v: "orog"})
+                elif var_name == "APCP":
+                    for v in list(ds.data_vars):
+                        ds = ds.rename({v: "tp"})
+
+                with _CACHE_LOCK:
+                    if _HRDPS_CACHE["y_slice"] is None:
+                        lats_2d = ds.latitude.values
+                        lons_2d = ds.longitude.values
+                        lons_norm = ((lons_2d + 180.0) % 360.0) - 180.0
+                        mask = (
+                            (lats_2d >= min_lat) & (lats_2d <= max_lat) &
+                            (lons_norm >= min_lon) & (lons_norm <= max_lon)
+                        )
+                        y_idx, x_idx = np.where(mask)
+                        ny, nx = lats_2d.shape
+                        y_s = slice(max(0, int(y_idx.min()) - 2), min(ny, int(y_idx.max()) + 3))
+                        x_s = slice(max(0, int(x_idx.min()) - 2), min(nx, int(x_idx.max()) + 3))
+                        _HRDPS_CACHE["y_slice"] = y_s
+                        _HRDPS_CACHE["x_slice"] = x_s
+                        _HRDPS_CACHE["lat_sub"] = lats_2d[y_s, x_s]
+                        _HRDPS_CACHE["lon_sub"] = lons_norm[y_s, x_s]
+
+                    y_s = _HRDPS_CACHE["y_slice"]
+                    x_s = _HRDPS_CACHE["x_slice"]
+                    lat_sub = _HRDPS_CACHE["lat_sub"]
+                    lon_sub = _HRDPS_CACHE["lon_sub"]
+
+                spatial_dims = [d for d in ds.dims if d in ("y", "x", "latitude", "longitude")]
+                y_dim, x_dim = spatial_dims
+                ds_sub = ds.isel({y_dim: y_s, x_dim: x_s}).assign_coords(
+                    latitude=((y_dim, x_dim), lat_sub),
+                    longitude=((y_dim, x_dim), lon_sub),
+                )
+
+                if var_name == "HGT" and lvl_name == "Sfc":
+                    with _CACHE_LOCK:
+                        if _HRDPS_CACHE["orog"] is None:
+                            extra_coords = [c for c in ds_sub["orog"].coords if c not in ds_sub["orog"].dims and c not in ("latitude", "longitude")]
+                            _HRDPS_CACHE["orog"] = ds_sub["orog"].drop_vars(extra_coords)
+                elif lvl_name.startswith("ISBL_"):
+                    lvl_val = float(lvl_name.split("_")[-1])
+                    for v_key in ("t", "gh", "r"):
+                        if v_key in ds_sub.data_vars:
+                            da = ds_sub[v_key]
+                            if "isobaricInhPa" not in da.dims:
+                                da = da.assign_coords(isobaricInhPa=lvl_val).expand_dims("isobaricInhPa")
+                            extra_coords = [c for c in da.coords if c not in da.dims and c not in ("latitude", "longitude")]
+                            upper_air_slices[v_key].append(da.drop_vars(extra_coords))
+                else:
+                    extra_coords = [c for c in ds_sub.coords if c not in ds_sub.dims and c not in ("latitude", "longitude")]
+                    sfc_datasets.append(ds_sub.drop_vars(extra_coords))
+            except Exception as parse_err:
+                print(f"Warning: Could not parse HRDPS {var_name} ({lvl_name}): {parse_err}")
+
+        with _CACHE_LOCK:
+            cached_orog = _HRDPS_CACHE["orog"]
+        if cached_orog is not None:
+            sfc_datasets.append(cached_orog.to_dataset(name="orog"))
+
+        upper_air_merged = [
+            xr.concat(da_list, dim="isobaricInhPa").sortby("isobaricInhPa", ascending=False).to_dataset(name=v_key)
+            for v_key, da_list in upper_air_slices.items() if da_list
+        ]
+        all_parts = sfc_datasets + upper_air_merged
+        if not all_parts:
+            print(f"Error: No valid HRDPS variables decoded for hour {fcst_period}")
+            return None
+        return xr.merge(all_parts, compat='override').load()
+    except Exception as e:
+        import traceback
+        print(f"Error compiling HRDPS dataset for hour {fcst_period}: {e}")
+        traceback.print_exc()
+        return None
+    finally:
+        for _, _, f_p in downloaded_items:
+            if f_p and os.path.exists(f_p):
+                try:
+                    os.remove(f_p)
+                except OSError:
+                    pass
+
+
+def fetch_forecast_dataset(fcst_period, model_run_date, date_for_filename, model_a):
+    """Unified dispatcher returning (xr.Dataset, Modelb) in memory."""
+    model_upper = model_a.upper()
+    if model_upper == "HRRR":
+        return process_hrrr_model(fcst_period, model_run_date, date_for_filename), "hrrr"
+    elif model_upper == "RRFS":
+        return process_rrfs_model(fcst_period, model_run_date, date_for_filename), "rrfs"
+    elif model_upper in ("ECMWF_HRES", "ECMWF"):
+        return process_ecmwf_model(fcst_period, model_run_date, date_for_filename), "ifs"
+    elif model_upper in ("GEM", "GDPS"):
+        return process_gem_model(fcst_period, model_run_date, date_for_filename), "gdps"
+    elif model_upper == "HRDPS":
+        return process_hrdps_model(fcst_period, model_run_date, date_for_filename), "hrdps"
+    else:
+        return process_standard_model(fcst_period, model_run_date, date_for_filename, model_a)
+
+
+if __name__ == "__main__":
+    Modela = "GEM"
+    model_upper = Modela.upper()
+
+    model_map = {
+        "NAM": ("nam", "awphys", None),
+        "NAM_NEST": ("nam", "conusnest.hiresf", None),
+        "GFS": ("gfs", "pgrb2.0p25", None),
+        "RAP": ("rap", "awp130pgrb", None),
+        "HRRR": ("hrrr", "prs", None),
+        "RRFS": ("rrfs", "prslev", "conus"),
+        "ECMWF_HRES": ("ifs", "oper", None),
+        "ECMWF": ("ifs", "oper", None),
+        "GEM": ("gdps", "15km", None),
+        "GDPS": ("gdps", "15km", None),
+        "HRDPS": ("hrdps", "continental/2.5km", None),
+    }
+
+    if model_upper not in model_map:
+        print(f"Unsupported model '{Modela}'. Exiting.")
+        sys.exit(1)
+
+    h_model, h_product, h_domain = model_map[model_upper]
+
+    print(f"Searching for the latest available {model_upper} model run...")
+    try:
+        if model_upper in ("GEM", "GDPS", "HRDPS"):
+            now_utc = datetime.now(timezone.utc)
+            model_run_date = None
+            candidate_runs = []
+            for day_offset in range(2):
+                d_str = (now_utc - timedelta(days=day_offset)).strftime('%Y%m%d')
+                cycles = ("18", "12", "06", "00") if model_upper == "HRDPS" else ("12", "00")
+                for cyc in cycles:
+                    candidate_runs.append((d_str, cyc))
+
+            for d_str, cyc in candidate_runs:
+                if model_upper == "HRDPS":
+                   # base_root = f"https://weather.gc.ca{cyc}/000/"
+                    base_root = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cyc}/000/"
+                else:
+                   # base_root = f"https://weather.gc.ca{cyc}/000/"
+                    base_root = f"https://dd.weather.gc.ca/today/model_gdps/15km/{cyc}/000/"
+                try:
+                    req = urllib.request.Request(base_root, headers={"User-Agent": "Mozilla/5.0"})
+                    html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', errors='ignore')
+                    if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
+                        model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                        date_for_filename = f"{d_str}_{cyc}"
+                        env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
+                        os.environ[env_key] = base_root.replace("/000/", "")
+                        os.environ["ECCC_USE_LONG_NAMES"] = "1" if "AirTemp_AGL-2m" in html else "0"
+                        break
+                except Exception:
+                    continue
+
+            if model_run_date is None:
+                raise RuntimeError(f"No active {model_upper} run found on MSC Datamart.")
+            env_key = "HRDPS_BASE_URL" if model_upper == "HRDPS" else "GDPS_BASE_URL"
+            print(f"Latest {model_upper} run found: {model_run_date} UTC ({os.environ[env_key]})")
+        else:
+            latest_kwargs = {"model": h_model, "product": h_product, "fxx": 0, "periods": 12}
+            if h_domain:
+                latest_kwargs["domain"] = h_domain
+            if model_upper in ("ECMWF_HRES", "ECMWF"):
+                latest_kwargs["resolution"] = "0p25"
+
+            H_latest = HerbieLatest(**latest_kwargs)
+            model_run_date = pd.to_datetime(H_latest.date)
+            date_for_filename = model_run_date.strftime('%Y%m%d_%H')
+            print(f"Latest {model_upper} run found: {model_run_date} UTC")
+    except Exception as e:
+        print(f"Could not automatically locate a recent {model_upper} run: {e}")
+        sys.exit(1)
+
+
+    NUM_of_FCST_PERIODS = 28
+    NUM_of_FCST_HOURS = (
+        NUM_of_FCST_PERIODS * 1
+        if model_upper in ("RAP", "HRRR", "NAM_NEST", "RRFS", "HRDPS")
+        else NUM_of_FCST_PERIODS * 3
+    )
+
+    SN_AmountTotal = 0.0
+    FZRA_AmountTotal = 0.0
+    ProbIceTimePrior = 0.0
+    TPTimePrior = 0.0
+    Multiplier3 = 0
+    Multiplier6 = 0
+    Multiplier12 = 0
+
+    if model_upper in ("HRRR", "RAP", "NAM_NEST", "RRFS", "HRDPS"):
+        hours_to_process = list(range(0, NUM_of_FCST_HOURS + 1))
+    else:
+        hours_to_process = list(range(0, NUM_of_FCST_HOURS + 1, 3))
+
+    print(f"\n--- Starting Multi-Stream Prefetched Pipeline for {Modela} ---")
+    PREFETCH_WINDOW = 1 if model_upper in ("ECMWF_HRES", "ECMWF") else (2 if model_upper in ("GEM", "GDPS", "HRDPS") else 6)
+    #PREFETCH_WINDOW = 2 if model_upper in ("GEM", "GDPS", "HRDPS", "ECMWF_HRES", "ECMWF") else 6
+    #PREFETCH_WINDOW = 6
+    with ThreadPoolExecutor(max_workers=PREFETCH_WINDOW) as prefetch_executor:
+        # Queue the first 6 forecast hours simultaneously
+        futures_queue = {
+            hr: prefetch_executor.submit(fetch_forecast_dataset, hr, model_run_date, date_for_filename, Modela)
+            for hr in hours_to_process[:PREFETCH_WINDOW]
+        }
+
+        for idx, FCST_period in enumerate(hours_to_process):
+            t_start = time.perf_counter()
+            print(f"\n[STREAM] Retrieving Prefetched Forecast Hour: {FCST_period}")
+            
+            # --- PASTE THE NEW BLOCK HERE ---
+            raw_payload, Modelb = futures_queue.pop(FCST_period).result()
+            if isinstance(raw_payload, tuple):
+                if raw_payload[0] == "ECMWF":
+                    ds_current = _decode_ecmwf_herbie(raw_payload)
+                elif raw_payload[0] == "GEM":
+                    ds_current = _decode_gem_herbie(raw_payload)
+                elif raw_payload[0] == "HRDPS":
+                    ds_current = _decode_hrdps_herbie(raw_payload)                    
+                elif raw_payload[0] == "HRRR":
+                    ds_current = _decode_hrrr_herbie(raw_payload)
+                elif raw_payload[0] == "RRFS":
+                    ds_current = _decode_rrfs_herbie(raw_payload)
+                else:
+                    ds_current = _decode_standard_herbie(raw_payload, model_upper)
+
+
+
+                
+##                if len(raw_payload) == 3:
+##                    payload_tag, _, _ = raw_payload
+##                    if payload_tag == "GEM":
+##                        ds_current = _decode_gem_herbie(raw_payload)
+##                    elif payload_tag == "HRDPS":
+##                        ds_current = _decode_hrdps_herbie(raw_payload)
+##                    else:
+##                        ds_current = _decode_ecmwf_herbie(raw_payload)
+##                else:
+##                    payload_tag, _ = raw_payload
+##                    if payload_tag == "ECMWF":
+##                        ds_current = _decode_ecmwf_herbie(raw_payload)
+##                    else:
+##                        ds_current = _decode_standard_herbie(raw_payload, model_upper)
+            else:
+                ds_current = raw_payload
+            t_fetch = time.perf_counter()
+
+            # Keep the 6-hour download pipeline full
+            next_window_idx = idx + PREFETCH_WINDOW
+            if next_window_idx < len(hours_to_process):
+                next_hr = hours_to_process[next_window_idx]
+                futures_queue[next_hr] = prefetch_executor.submit(
+                    fetch_forecast_dataset, next_hr, model_run_date, date_for_filename, Modela
+                )
+
+            if ds_current is None:
+                print(f"Skipping hour {FCST_period} due to a missing/corrupted download asset.")
+                continue
+
+            print("FCSTPeriod", FCST_period)
+            Multiplier3, Multiplier6, Multiplier12, current_step_tp, SN_AmountTotal, FZRA_AmountTotal, current_step_prob_ice = Looping_Model_Times(
+                Modela, Modelb, ds_current, date_for_filename, FCST_period,
+                Multiplier3, Multiplier6, Multiplier12, TPTimePrior,
+                SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior
+            )
+            t_loop = time.perf_counter()
+
+            TPTimePrior = current_step_tp
+            ProbIceTimePrior = current_step_prob_ice
+
+            if model_upper == "NAM_NEST" and FCST_period > 0:
+                Multiplier3 += 1 / 3
+                if Multiplier3 - math.floor(Multiplier3) >= 0.99:
+                    Multiplier3 = math.ceil(Multiplier3)
+                if Multiplier3 - math.floor(Multiplier3) <= 0.01:
+                    Multiplier3 = math.floor(Multiplier3)
+            elif model_upper == "NAM" and FCST_period > 0:
+                Multiplier12 += 1 / 4
+                if Multiplier12 - math.floor(Multiplier12) >= 0.99:
+                    Multiplier12 = math.ceil(Multiplier12)
+                if Multiplier12 - math.floor(Multiplier12) <= 0.01:
+                    Multiplier12 = math.floor(Multiplier12)
+            elif model_upper == "GFS" and FCST_period > 0:
+                Multiplier6 += 1 / 2
+                Multiplier6 = (
+                    math.ceil(Multiplier6) if Multiplier6 - math.floor(Multiplier6) >= 0.99
+                    else math.floor(Multiplier6) if Multiplier6 - math.floor(Multiplier6) <= 0.01
+                    else math.floor(Multiplier6)
+                )
+
+            del ds_current
+            t_end = time.perf_counter()
+            print(f"[TIMING F{FCST_period:03d}] Fetch/Download: {t_fetch - t_start:.2f}s | Physics+Plot: {t_loop - t_fetch:.2f}s | Cleanup: {t_end - t_loop:.2f}s")
+            gc.collect()
+
+    print("\n--- Running Final Cleanup Sweep ---")
+    # Remove any temporary Herbie download folders created inside scripts/ (e.g., ./GFS/, ./HRRR/)
+    for temp_dir_name in ("GFS", "HRRR", "RAP", "RRFS", "ECMWF_HRES", "GEM", "HRDPS", "NAM", "NAM_NEST"):
+        temp_dir = Path(__file__).resolve().parent / temp_dir_name
+        if temp_dir.is_dir():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    print("Processing complete. Workspace storage cleared.")      
+
