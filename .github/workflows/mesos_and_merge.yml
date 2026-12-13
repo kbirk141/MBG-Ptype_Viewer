@@ -37,7 +37,7 @@ jobs:
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
-          free -h       
+          free -h
 
       - name: Set up Micromamba environment
         uses: mamba-org/setup-micromamba@v2
@@ -47,73 +47,57 @@ jobs:
           micromamba-version: "2.0.5-0"
           cache-environment: true
 
-      - name: Configure Git
+      # Restore prior meso & global PNGs from GitHub Releases so merge scripts have all inputs
+      - name: Download existing PlanViewFiles from GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p public/PlanViewFiles /tmp/prev_assets
+          for TAG in images-mesos images-globals; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release download "$TAG" -D /tmp/prev_assets --clobber || true
+            fi
+          done
+          python3 - <<'EOF'
+          import os, shutil
+          src_root = "/tmp/prev_assets"
+          dst_root = "public/PlanViewFiles"
+          for fname in os.listdir(src_root):
+              full_src = os.path.join(src_root, fname)
+              if not os.path.isfile(full_src):
+                  continue
+              rel_path = fname.replace("__", os.sep)
+              full_dst = os.path.join(dst_root, rel_path)
+              os.makedirs(os.path.dirname(full_dst), exist_ok=True)
+              shutil.move(full_src, full_dst)
+          EOF
 
       # 1. ECMWF (00:59, 06:59, 12:59, 18:59 UTC)
-      - name: Run ECMWF & Push
+      - name: Run ECMWF
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update ECMWF plan-view PNGs"
-            git checkout -- .
-            for i in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              git pull --rebase -X theirs origin main && git push && exit 0
-              echo "Push rejected due to concurrent update; retrying ($i/5)..."
-              sleep 3
-            done
-            exit 1
-          fi
 
       # 2. HRRR (00:59, 06:59, 12:59, 18:59 UTC)
-      - name: Run HRRR & Push
+      - name: Run HRRR
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update HRRR plan-view PNGs"
-            git checkout -- .
-            for i in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              git pull --rebase -X theirs origin main && git push && exit 0
-              echo "Push rejected due to concurrent update; retrying ($i/5)..."
-              sleep 3
-            done
-            exit 1
-          fi
 
       # 3. RRFS (00:59, 06:59, 12:59, 18:59 UTC)
-      - name: Run RRFS & Push
+      - name: Run RRFS
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update RRFS plan-view PNGs"
-            git checkout -- .
-            for i in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              git pull --rebase -X theirs origin main && git push && exit 0
-              echo "Push rejected due to concurrent update; retrying ($i/5)..."
-              sleep 3
-            done
-            exit 1
-          fi
 
       # 4. Combined Meso Panels
-      - name: Run MesosMerged & Push
+      - name: Run MesosMerged
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
@@ -130,21 +114,9 @@ jobs:
               micromamba run -n mbg-weather python 18ZMesosMerged.py
             fi
           )
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update Combined Meso PNGs"
-            git checkout -- .
-            for i in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              git pull --rebase -X theirs origin main && git push && exit 0
-              echo "Push rejected due to concurrent update; retrying ($i/5)..."
-              sleep 3
-            done
-            exit 1
-          fi
 
       # 5. Combined Global Panels
-      - name: Run GlobalsMerged & Push
+      - name: Run GlobalsMerged
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
@@ -161,15 +133,34 @@ jobs:
               micromamba run -n mbg-weather python 18ZGlobalsMerged.py
             fi
           )
-          git add public/PlanViewFiles/
-          if ! git diff --staged --quiet; then
-            git commit -m "Update Combined Global PNGs"
-            git checkout -- .
-            for i in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              git pull --rebase -X theirs origin main && git push && exit 0
-              echo "Push rejected due to concurrent update; retrying ($i/5)..."
-              sleep 3
-            done
-            exit 1
+
+      # 6. Upload All Meso & Combined PNGs to GitHub Release
+      - name: Upload Meso & Combined PlanViewFiles to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: images-mesos
+        run: |
+          set -e
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "PlanView Images (Mesos & Combined)" --notes "Automated Meso and Combined PlanViewFiles"
+          fi
+
+          mkdir -p /tmp/release_assets
+          python3 - <<'EOF'
+          import os, shutil
+          src_root = "public/PlanViewFiles"
+          dst_root = "/tmp/release_assets"
+          count = 0
+          for root, _, files in os.walk(src_root):
+              for f in files:
+                  full_path = os.path.join(root, f)
+                  rel_path = os.path.relpath(full_path, src_root)
+                  flat_name = rel_path.replace(os.sep, "__")
+                  shutil.copy2(full_path, os.path.join(dst_root, flat_name))
+                  count += 1
+          print(f"Prepared {count} files for release upload.")
+          EOF
+
+          if [ -n "$(ls -A /tmp/release_assets)" ]; then
+            find /tmp/release_assets -type f -print0 | xargs -0 -r gh release upload "$RELEASE_TAG" --clobber
           fi
