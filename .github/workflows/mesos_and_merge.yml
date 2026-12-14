@@ -70,6 +70,7 @@ jobs:
               full_dst = os.path.join(dst_root, rel_path)
               os.makedirs(os.path.dirname(full_dst), exist_ok=True)
               shutil.move(full_src, full_dst)
+              os.utime(full_dst, (0, 0))
           EOF
 
       # 1. ECMWF (00:59, 06:59, 12:59, 18:59 UTC)
