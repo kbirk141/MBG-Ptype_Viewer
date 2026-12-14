@@ -90,6 +90,11 @@ jobs:
                   err = res.stderr.lower()
                   if allow_not_found and ("not found" in err or "404" in err):
                       return res
+                  if not allow_not_found and "release not found" in err:
+                      wait = 10 * (attempt + 1)
+                      print(f"Release propagation delay on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
+                      time.sleep(wait)
+                      continue
                   if "403" in err or "rate limit" in err or "502" in err or "503" in err:
                       wait = min(300, 60 * (attempt + 1))
                       print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
@@ -110,6 +115,7 @@ jobs:
                       "--notes", f"Automated PlanViewFiles for {tag}",
                       "--target", "main"
                   ])
+                  time.sleep(5)
               verified_tags.add(tag)
               with open(verified_file, "a") as f:
                   f.write(tag + "\n")
