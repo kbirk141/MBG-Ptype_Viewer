@@ -50,6 +50,7 @@ jobs:
               full_dst = os.path.join(dst_root, rel_path)
               os.makedirs(os.path.dirname(full_dst), exist_ok=True)
               shutil.move(full_src, full_dst)
+              os.utime(full_dst, (0, 0))
           EOF
 
       # 1. HRDPS (02:59, 08:59, 14:59, 20:59 UTC)
