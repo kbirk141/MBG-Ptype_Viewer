@@ -140,6 +140,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.select-suites.outputs.matrix) }}
 
     env:
@@ -172,6 +173,49 @@ jobs:
           environment-name: mbg-weather
           micromamba-version: "2.0.5-0"
           cache-environment: true
+
+      - name: Download existing PlanViewFiles from GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          python3 - <<'EOF'
+          import os, subprocess
+
+          suite = os.environ["SUITE"]
+          tag_map = {
+              "rrfs": ["images-rrfs-00z", "images-rrfs-06z", "images-rrfs-12z", "images-rrfs-18z"],
+              "gefs": ["images-gefs"],
+              "geps": ["images-geps"],
+              "ecmwf": ["images-ecmwf"],
+          }
+          tags = tag_map.get(suite, [])
+          dl_dir = "/tmp/release_dl"
+          os.makedirs(dl_dir, exist_ok=True)
+          os.makedirs("public/PlanViewFiles", exist_ok=True)
+
+          for tag in tags:
+              chk = subprocess.run(["gh", "release", "view", tag], capture_output=True)
+              if chk.returncode != 0:
+                  print(f"Release '{tag}' does not exist yet; skipping download.")
+                  continue
+              print(f"Downloading assets from release '{tag}'...")
+              subprocess.run(["gh", "release", "download", tag, "--dir", dl_dir, "--clobber"], check=True)
+
+          restored = 0
+          for fname in os.listdir(dl_dir):
+              src = os.path.join(dl_dir, fname)
+              if not os.path.isfile(src):
+                  continue
+              rel_path = fname.replace("__", os.sep)
+              dst = os.path.join("public/PlanViewFiles", rel_path)
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              os.replace(src, dst)
+              # Mark restored files with mtime=0 so stamp_images.py and upload skip unchanged files
+              os.utime(dst, (0, 0))
+              restored += 1
+          print(f"Restored {restored} existing images into public/PlanViewFiles.")
+          EOF
 
       # 1. Deterministic Run (RRFS or ECMWF HRES only)
       - name: Run Deterministic (${{ matrix.det_model }})
@@ -250,17 +294,18 @@ jobs:
           cd ..
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-     # 4. Upload PlanViewFiles to Dedicated Model/Cycle GitHub Releases (stays well under 1,000 assets/release)
+      # 4. Upload PlanViewFiles to Dedicated Model/Cycle GitHub Releases (rate-limit safe)
       - name: Upload PlanViewFiles to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           python3 - <<'EOF'
-          import os, re, shutil, subprocess
+          import os, re, shutil, subprocess, time
 
           src_root = "public/PlanViewFiles"
           stage_root = "/tmp/release_batches"
+          shutil.rmtree(stage_root, ignore_errors=True)
           os.makedirs(stage_root, exist_ok=True)
 
           def get_tag(top_folder: str) -> str:
@@ -281,28 +326,50 @@ jobs:
               return "images-globals"
 
           batches = {}
+          skipped_unchanged = 0
           for root, _, files in os.walk(src_root):
               for fname in files:
                   full_path = os.path.join(root, fname)
+                  # Skip unchanged files restored from Releases (marked with mtime == 0)
+                  if os.path.getmtime(full_path) == 0:
+                      skipped_unchanged += 1
+                      continue
                   rel_path = os.path.relpath(full_path, src_root)
                   top_folder = rel_path.split(os.sep)[0]
                   tag = get_tag(top_folder)
                   flat_name = rel_path.replace(os.sep, "__")
                   tag_dir = os.path.join(stage_root, tag)
                   os.makedirs(tag_dir, exist_ok=True)
-                  shutil.copy2(full_path, os.path.join(tag_dir, flat_name))
-                  batches.setdefault(tag, []).append(os.path.join(tag_dir, flat_name))
+                  staged_file = os.path.join(tag_dir, flat_name)
+                  os.symlink(os.path.abspath(full_path), staged_file)
+                  batches.setdefault(tag, []).append(staged_file)
+
+          print(f"Skipped {skipped_unchanged} unchanged release files.")
 
           for tag, file_list in batches.items():
-              print(f"Uploading {len(file_list)} files to release '{tag}'...")
+              print(f"Uploading {len(file_list)} new/updated files to release '{tag}'...")
               check = subprocess.run(["gh", "release", "view", tag], capture_output=True)
               if check.returncode != 0:
                   subprocess.run([
                       "gh", "release", "create", tag,
                       "--title", f"PlanView Images ({tag})",
-                      "--notes", f"Automated PlanViewFiles for {tag}"
+                      "--notes", f"Automated PlanViewFiles for {tag}",
+                      "--target", "main"
                   ], check=True)
-              for i in range(0, len(file_list), 100):
-                  chunk = file_list[i:i+100]
-                  subprocess.run(["gh", "release", "upload", tag, "--clobber", *chunk], check=True)
+              for i in range(0, len(file_list), 20):
+                  chunk = file_list[i:i+20]
+                  for attempt in range(4):
+                      res = subprocess.run(["gh", "release", "upload", tag, "--clobber", *chunk], capture_output=True, text=True)
+                      if res.returncode == 0:
+                          break
+                      if "403" in res.stderr or "rate limit" in res.stderr.lower():
+                          wait = 60 * (attempt + 1)
+                          print(f"Rate limited on {tag}, sleeping {wait}s before retry {attempt+1}/3...")
+                          time.sleep(wait)
+                      else:
+                          print(res.stderr)
+                          res.check_returncode()
+                  else:
+                      raise RuntimeError(f"Failed uploading chunk to {tag} after retries")
+                  time.sleep(2)
           EOF
