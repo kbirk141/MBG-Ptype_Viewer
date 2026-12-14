@@ -1,5 +1,4 @@
 import os
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,16 +25,19 @@ def load_stamp_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def get_modified_pngs() -> list[Path]:
-    """Returns modified/new individual model PNGs (skips Combined panels which stamp themselves)."""
-    cmd = ["git", "status", "--porcelain", "-uall", "public/PlanViewFiles/"]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    """Returns newly generated/updated individual model PNGs (skips Combined panels and prior release files)."""
+    root = Path("public/PlanViewFiles")
+    if not root.exists():
+        return []
+
     png_paths = []
-    for line in result.stdout.splitlines():
-        path_str = line[3:].split(" -> ")[-1].strip().strip('"')
-        if path_str.lower().endswith(".png") and "Combined" not in path_str:
-            p = Path(path_str)
-            if p.exists():
-                png_paths.append(p)
+    for p in root.rglob("*.png"):
+        if "Combined" in str(p):
+            continue
+        # Files restored from prior GitHub Releases have mtime set to 0; skip them
+        if p.stat().st_mtime <= 1:
+            continue
+        png_paths.append(p)
     return png_paths
 
 
@@ -68,6 +70,8 @@ def stamp_png(png_path: Path, label_text: str) -> None:
         )
         draw.text((x, y), label_text, fill=(0, 0, 0), font=font)
         rgb.save(png_path, format="PNG")
+    # Mark as already stamped so subsequent stamp_images.py calls in the same job don't double-stamp it
+    os.utime(png_path, (0, 0))
 
 
 def main() -> None:
