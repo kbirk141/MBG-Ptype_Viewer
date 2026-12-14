@@ -182,8 +182,14 @@ jobs:
 
           src_root = "public/PlanViewFiles"
           stage_root = "/tmp/release_batches"
+          verified_file = "/tmp/verified_release_tags.txt"
           shutil.rmtree(stage_root, ignore_errors=True)
           os.makedirs(stage_root, exist_ok=True)
+
+          verified_tags = set()
+          if os.path.exists(verified_file):
+              with open(verified_file) as f:
+                  verified_tags = {line.strip() for line in f if line.strip()}
 
           def get_tag(top_folder: str) -> str:
               f = top_folder.upper()
@@ -201,6 +207,38 @@ jobs:
               if "MESO" in f or "COMBINED" in f:
                   return "images-merged"
               return "images-globals"
+
+          def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False) -> subprocess.CompletedProcess:
+              for attempt in range(6):
+                  res = subprocess.run(cmd, capture_output=True, text=True)
+                  if res.returncode == 0:
+                      return res
+                  err = res.stderr.lower()
+                  if allow_not_found and ("not found" in err or "404" in err):
+                      return res
+                  if "403" in err or "rate limit" in err or "502" in err or "503" in err:
+                      wait = min(300, 60 * (attempt + 1))
+                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
+                      time.sleep(wait)
+                  else:
+                      print(res.stderr)
+                      res.check_returncode()
+              raise RuntimeError(f"Command failed after retries: {' '.join(cmd[:4])}")
+
+          def ensure_release(tag: str) -> None:
+              if tag in verified_tags:
+                  return
+              check = run_gh_with_retry(["gh", "release", "view", tag], allow_not_found=True)
+              if check.returncode != 0:
+                  run_gh_with_retry([
+                      "gh", "release", "create", tag,
+                      "--title", f"PlanView Images ({tag})",
+                      "--notes", f"Automated PlanViewFiles for {tag}",
+                      "--target", "main"
+                  ])
+              verified_tags.add(tag)
+              with open(verified_file, "a") as f:
+                  f.write(tag + "\n")
 
           batches = {}
           skipped_unchanged = 0
@@ -225,33 +263,14 @@ jobs:
 
           for tag, items in batches.items():
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
-              check = subprocess.run(["gh", "release", "view", tag], capture_output=True)
-              if check.returncode != 0:
-                  subprocess.run([
-                      "gh", "release", "create", tag,
-                      "--title", f"PlanView Images ({tag})",
-                      "--notes", f"Automated PlanViewFiles for {tag}",
-                      "--target", "main"
-                  ], check=True)
+              ensure_release(tag)
               for i in range(0, len(items), 20):
                   chunk_items = items[i:i+20]
                   chunk_paths = [s for s, _ in chunk_items]
-                  for attempt in range(4):
-                      res = subprocess.run(["gh", "release", "upload", tag, "--clobber", *chunk_paths], capture_output=True, text=True)
-                      if res.returncode == 0:
-                          # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
-                          for _, orig_path in chunk_items:
-                              os.utime(orig_path, (0, 0))
-                          break
-                      if "403" in res.stderr or "rate limit" in res.stderr.lower():
-                          wait = 60 * (attempt + 1)
-                          print(f"Rate limited on {tag}, sleeping {wait}s before retry {attempt+1}/3...")
-                          time.sleep(wait)
-                      else:
-                          print(res.stderr)
-                          res.check_returncode()
-                  else:
-                      raise RuntimeError(f"Failed uploading chunk to {tag} after retries")
+                  run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
+                  for _, orig_path in chunk_items:
+                      os.utime(orig_path, (0, 0))
                   time.sleep(2)
           EOF
 
@@ -261,7 +280,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           python3 - <<'EOF'
-          import os, subprocess
+          import os, subprocess, time
 
           suite = os.environ["SUITE"]
           tag_map = {
@@ -276,12 +295,27 @@ jobs:
           os.makedirs("public/PlanViewFiles", exist_ok=True)
 
           for tag in tags:
-              chk = subprocess.run(["gh", "release", "view", tag], capture_output=True)
-              if chk.returncode != 0:
-                  print(f"Release '{tag}' does not exist yet; skipping download.")
-                  continue
-              print(f"Downloading assets from release '{tag}'...")
-              subprocess.run(["gh", "release", "download", tag, "--dir", dl_dir, "--clobber"], check=True)
+              for attempt in range(4):
+                  res = subprocess.run(
+                      ["gh", "release", "download", tag, "--dir", dl_dir, "--clobber"],
+                      capture_output=True, text=True
+                  )
+                  if res.returncode == 0:
+                      print(f"Downloaded assets from release '{tag}'.")
+                      with open("/tmp/verified_release_tags.txt", "a") as vf:
+                          vf.write(tag + "\n")
+                      break
+                  err = res.stderr.lower()
+                  if "not found" in err or "404" in err:
+                      print(f"Release '{tag}' does not exist yet; skipping download.")
+                      break
+                  if "403" in err or "rate limit" in err:
+                      wait = 60 * (attempt + 1)
+                      print(f"Rate limited downloading '{tag}', sleeping {wait}s...")
+                      time.sleep(wait)
+                  else:
+                      print(f"Skipping download for '{tag}': {res.stderr.strip()}")
+                      break
 
           restored = 0
           for fname in os.listdir(dl_dir):
