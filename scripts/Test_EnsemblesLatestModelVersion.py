@@ -636,20 +636,14 @@ def _worker_render_member_probice_sheet(prefix, label_name, member_numbers, memb
 
             AddMapData_Optimized(ax, extents, draw_counties=False)
             mem_label = "Control (00)" if mem_num == 0 else f"Mem {mem_num:02d}"
-            ax.set_title(
-                f"{mem_label} | Ice:{np.nanmean(prob_ice):.0f}% MEmax:{np.nanmax(me_full):.0f} RFmax:{np.nanmax(refreeze_e):.0f}",
-                fontsize=12,
-            )
+            ax.set_title(f"{mem_label} | Mean Ice: {np.nanmean(prob_ice):.0f}%", fontsize=14)
 
         if last_cf is not None:
             cbar_ax = fig.add_axes([0.15, 0.035, 0.70, 0.018])
             cbar = fig.colorbar(last_cf, cax=cbar_ax, orientation='horizontal')
             cbar.set_ticks([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
             cbar.ax.tick_params(labelsize=14)
-            cbar.set_label(
-                "ProbIcePresent (%)  |  Solid Dark-Red = Melting Energy (5, 20, 50)  |  Dashed Navy = Refreeze Energy (50, 150)",
-                fontsize=14,
-            )
+            cbar.set_label("ProbIcePresent (%)  |  Solid Red = Melting Energy (5, 20, 50)  |  Dashed Navy = Refreeze Energy (50, 150)", fontsize=15)
 
         run_dt = datetime.strptime(date_for_filename, '%Y%m%d_%H')
         valid_str = (run_dt + timedelta(hours=FCST_period)).strftime('%a %Y-%m-%d %H:00 UTC')
@@ -1898,7 +1892,7 @@ def _decode_ecmwf_herbie(download_payload):
 def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     """
     Thread-safe, multi-mirror downloader for all 51 ECMWF IFS Ensemble members:
-    - Control forecast (number=0) from product='oper' (since IFS Cycle 50r1 merged control into stream=oper)
+    - Control forecast (number=0) from product='oper'
     - 50 perturbed members (number=1..50) from product='enfo'
     """
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
@@ -2766,7 +2760,7 @@ def _find_latest_msc_run(product_code="GEPS"):
     raise RuntimeError(f"No active {product_code} run found on MSC Datamart.")
 
 
-def run_rrfs_ensemble_pipeline(members, num_fcst_periods=12, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+def run_rrfs_ensemble_pipeline(members, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
     """High-throughput vectorized hour-by-hour RRFS Ensemble pipeline."""
     print("\n=================================================================")
     print("Searching for the latest available RRFS Ensemble run (00/06/12/18 UTC)...")
@@ -2878,22 +2872,21 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=12, plot_individual_mem
                         "RRFS", True, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
                     )
 
-                member_payloads_list = []
-                for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
-                    mem_tag = f"RRFS_MEM{mem_num:02d}"
-                    mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=1)
-                    member_payloads_list.append(mem_payload)
-                    if plot_individual_members:
+                if plot_individual_members:
+                    member_payloads_list = []
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"RRFS_MEM{mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=1)
+                        member_payloads_list.append(mem_payload)
                         pending_plot_futures.append(
                             plot_pool.submit(_worker_render_10panel, mem_tag, "rrfs", mem_payload, date_for_filename, FCST_period)
                         )
-
-                pending_plot_futures.append(
-                    plot_pool.submit(
-                        _worker_render_member_probice_sheet,
-                        "RRFS_ENS", "RRFS", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                    pending_plot_futures.append(
+                        plot_pool.submit(
+                            _worker_render_member_probice_sheet,
+                            "RRFS_ENS", "RRFS", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                        )
                     )
-                )
 
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="RRFS_ENS", label_name="RRFS"
@@ -2906,7 +2899,7 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=12, plot_individual_mem
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "rrfs", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs, member_fields_for_hour, member_payloads_list
+                del ens_stat_outputs, member_fields_for_hour
 
             still_running = []
             for p_fut in pending_plot_futures:
@@ -2946,7 +2939,7 @@ def run_rrfs_ensemble_pipeline(members, num_fcst_periods=12, plot_individual_mem
     print(f"RRFS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_ecmwf_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+def run_ecmwf_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
     """Vectorized Pipelined ECMWF IFS Ensemble (control + 50 perturbed members = 51 members) runner."""
     print("\n=================================================================")
     print("Searching for the latest available ECMWF IFS Ensemble (enfo) run...")
@@ -3023,24 +3016,23 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=Fals
                         "ECMWF_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
                     )
 
-                member_payloads_list = []
-                for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
-                    mem_tag = f"ECMWF_MEM{mem_num:02d}"
-                    seen_member_tags.add(mem_tag)
-                    m_fields["title_label"] = f"ECMWF Member {mem_num:02d}"
-                    mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
-                    member_payloads_list.append(mem_payload)
-                    if plot_individual_members:
+                if plot_individual_members:
+                    member_payloads_list = []
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"ECMWF_MEM{mem_num:02d}"
+                        seen_member_tags.add(mem_tag)
+                        m_fields["title_label"] = f"ECMWF Member {mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
+                        member_payloads_list.append(mem_payload)
                         pending_plot_futures.append(
                             plot_pool.submit(_worker_render_10panel, mem_tag, "enfo", mem_payload, date_for_filename, FCST_period)
                         )
-
-                pending_plot_futures.append(
-                    plot_pool.submit(
-                        _worker_render_member_probice_sheet,
-                        "ECMWF_ENS", "ECMWF", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                    pending_plot_futures.append(
+                        plot_pool.submit(
+                            _worker_render_member_probice_sheet,
+                            "ECMWF_ENS", "ECMWF", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                        )
                     )
-                )
 
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="ECMWF_ENS", label_name="ECMWF"
@@ -3053,7 +3045,7 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=Fals
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "enfo", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs, member_fields_for_hour, member_payloads_list
+                del ens_stat_outputs, member_fields_for_hour
             else:
                 print(f"Warning: No valid ECMWF ensemble members available at F{FCST_period:03d}.")
 
@@ -3095,7 +3087,7 @@ def run_ecmwf_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=Fals
     print(f"ECMWF Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_geps_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+def run_geps_ensemble_pipeline(num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
     """Vectorized Pipelined Canadian GEPS (control + 20 perturbed members) runner from ECCC MSC Datamart."""
     print("\n=================================================================")
     print("Searching for the latest available Canadian GEPS Ensemble run (00/12 UTC)...")
@@ -3170,24 +3162,23 @@ def run_geps_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=False
                         "GEPS_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
                     )
 
-                member_payloads_list = []
-                for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
-                    mem_tag = f"GEPS_MEM{mem_num:02d}"
-                    seen_member_tags.add(mem_tag)
-                    m_fields["title_label"] = f"GEPS Member {mem_num:02d}"
-                    mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
-                    member_payloads_list.append(mem_payload)
-                    if plot_individual_members:
+                if plot_individual_members:
+                    member_payloads_list = []
+                    for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
+                        mem_tag = f"GEPS_MEM{mem_num:02d}"
+                        seen_member_tags.add(mem_tag)
+                        m_fields["title_label"] = f"GEPS Member {mem_num:02d}"
+                        mem_payload = _pack_plot_payload(m_fields, x_projected, y_projected, extents, stride=1, up_factor=up_factor)
+                        member_payloads_list.append(mem_payload)
                         pending_plot_futures.append(
                             plot_pool.submit(_worker_render_10panel, mem_tag, "geps", mem_payload, date_for_filename, FCST_period)
                         )
-
-                pending_plot_futures.append(
-                    plot_pool.submit(
-                        _worker_render_member_probice_sheet,
-                        "GEPS_ENS", "Canadian GEPS", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                    pending_plot_futures.append(
+                        plot_pool.submit(
+                            _worker_render_member_probice_sheet,
+                            "GEPS_ENS", "Canadian GEPS", member_numbers, member_payloads_list, date_for_filename, FCST_period
+                        )
                     )
-                )
 
                 ens_stat_outputs = compute_ensemble_statistics_fields(
                     member_fields_for_hour, percentiles=percentiles, prefix="GEPS_ENS", label_name="Canadian GEPS"
@@ -3200,7 +3191,7 @@ def run_geps_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=False
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "geps", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs, member_fields_for_hour, member_payloads_list
+                del ens_stat_outputs, member_fields_for_hour
             else:
                 print(f"Warning: No valid GEPS ensemble members available at F{FCST_period:03d}.")
 
@@ -3242,8 +3233,8 @@ def run_geps_ensemble_pipeline(num_fcst_periods=4, plot_individual_members=False
     print(f"Canadian GEPS Ensemble Mean & Percentiles processing complete. Outputs saved in: {BASE_OUTPUT_DIR}")
 
 
-def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
-    """Vectorized Pipelined GEFS 31-member (c00 + p01..p30) ensemble runner."""
+def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=28, plot_individual_members=False, percentiles=(25, 50, 75), prefetch_hours=4):
+    """Vectorized Pipelined GEFS 31-member (c00 + p01..p30) ensemble runner (12-hour test cap + all-member ProbIce sheet)."""
     if members is None:
         members = list(GEFS_ENSEMBLE_MEMBERS.keys())
 
@@ -3256,11 +3247,9 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual
     date_for_filename = model_run_date.strftime('%Y%m%d_%H')
     print(f"Latest GEFS Ensemble run found: {model_run_date} UTC")
 
-    max_fcst_hour = num_fcst_periods * 3
-    if max_fcst_hour <= 240:
-        hours_to_process = list(range(0, max_fcst_hour + 1, 3))
-    else:
-        hours_to_process = list(range(0, 241, 3)) + list(range(246, min(max_fcst_hour, 384) + 1, 6))
+    # Test cap: limit GEFS ensemble run to the first 12 hours (F000, F003, F006, F009, F012)
+    max_fcst_hour = min(num_fcst_periods * 3, 12)
+    hours_to_process = list(range(0, max_fcst_hour + 1, 3))
 
     ens_state = {
         "SN_AmountTotal": 0.0,
@@ -3272,7 +3261,7 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual
     pct_tags = [f"GEFS_ENS_P{int(p):02d}" for p in percentiles]
     plot_workers = min(8, max(2, (os.cpu_count() or 4)))
     dl_workers = min(48, len(members) * prefetch_hours)
-    print(f"\n--- Starting Vectorized Pipelined GEFS Ensemble Run ({len(members)} Members | 0..{max_fcst_hour}h | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
+    print(f"\n--- Starting Vectorized Pipelined GEFS Ensemble Test Run ({len(members)} Members | 0..{max_fcst_hour}h | {dl_workers} DL Threads | {plot_workers} Plot Processes) ---")
 
     x_projected = y_projected = extents = None
     up_factor = COARSE_UPSAMPLE_FACTOR
@@ -3341,6 +3330,7 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual
                         "GEFS_ENS", False, member_fields_for_hour[0]["longitude"].values, member_fields_for_hour[0]["latitude"].values, pre_strided=True
                     )
 
+                # Always build member payloads in this test run to render the 31-member ProbIce + Energies sheet
                 member_payloads_list = []
                 for mem_num, m_fields in zip(member_numbers, member_fields_for_hour):
                     mem_tag = f"GEFS_MEM{mem_num:02d}"
@@ -3370,7 +3360,7 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual
                     pending_plot_futures.append(
                         plot_pool.submit(_worker_render_4panel, out_tag, "gefs", plot_payload, date_for_filename, FCST_period)
                     )
-                del ens_stat_outputs, member_fields_for_hour, member_payloads_list
+                del ens_stat_outputs, member_fields_for_hour
 
             still_running = []
             for p_fut in pending_plot_futures:
@@ -3411,16 +3401,15 @@ def run_gefs_ensemble_pipeline(members=None, num_fcst_periods=4, plot_individual
 
 
 if __name__ == "__main__":
-    Modela = os.environ.get("MBG_MODEL", "GEFS_ENSEMBLE")
-    num_periods = int(os.environ.get("MBG_FCST_PERIODS", "4"))
+    Modela = os.environ.get("MBG_MODEL", "RRFS_ENSEMBLE")
+    num_periods = int(os.environ.get("MBG_FCST_PERIODS", "60"))
     plot_members = os.environ.get("MBG_PLOT_MEMBERS", "false").lower() == "true"
     model_upper = Modela.upper()
 
     if model_upper == "RRFS_ENSEMBLE":
-        rrfs_periods = int(os.environ.get("MBG_FCST_PERIODS", "12"))
         run_rrfs_ensemble_pipeline(
             members=["RRFS_MEM01", "RRFS_MEM02", "RRFS_MEM03", "RRFS_MEM04", "RRFS_MEM05"],
-            num_fcst_periods=rrfs_periods,
+            num_fcst_periods=num_periods,
             plot_individual_members=plot_members,
             percentiles=(25, 50, 75),
             prefetch_hours=4,
@@ -3428,7 +3417,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if model_upper in ("ECMWF_ENSEMBLE", "ECMWF_ENS"):
-        ecmwf_periods = int(os.environ.get("MBG_FCST_PERIODS", "4"))
+        ecmwf_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_ecmwf_ensemble_pipeline(
             num_fcst_periods=ecmwf_periods,
             plot_individual_members=plot_members,
@@ -3438,7 +3427,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if model_upper in ("GEPS_ENSEMBLE", "GEPS_ENS", "GEM_ENSEMBLE", "GEM_ENS"):
-        geps_periods = int(os.environ.get("MBG_FCST_PERIODS", "4"))
+        geps_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_geps_ensemble_pipeline(
             num_fcst_periods=geps_periods,
             plot_individual_members=plot_members,
@@ -3448,7 +3437,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if model_upper in ("GEFS_ENSEMBLE", "GEFS_ENS"):
-        gefs_periods = int(os.environ.get("MBG_FCST_PERIODS", "4"))
+        gefs_periods = int(os.environ.get("MBG_FCST_PERIODS", "28"))
         run_gefs_ensemble_pipeline(
             num_fcst_periods=gefs_periods,
             plot_individual_members=plot_members,
@@ -3595,4 +3584,30 @@ if __name__ == "__main__":
             )
             t_loop = time.perf_counter()
 
-            TPTimePrior = current_step
+            TPTimePrior = current_step_tp
+            ProbIceTimePrior = current_step_prob_ice
+
+            if model_upper == "NAM_NEST" and FCST_period > 0:
+                Multiplier3 += 1 / 3
+                if Multiplier3 - math.floor(Multiplier3) >= 0.99:
+                    Multiplier3 = math.ceil(Multiplier3)
+                if Multiplier3 - math.floor(Multiplier3) <= 0.01:
+                    Multiplier3 = math.floor(Multiplier3)
+            elif model_upper == "NAM" and FCST_period > 0:
+                Multiplier12 += 1 / 4
+                if Multiplier12 - math.floor(Multiplier12) >= 0.99:
+                    Multiplier12 = math.ceil(Multiplier12)
+                if Multiplier12 - math.floor(Multiplier12) <= 0.01:
+                    Multiplier12 = math.floor(Multiplier12)
+            elif model_upper in ("GFS", "GEFS_MEAN") and FCST_period > 0:
+                Multiplier6 = round(Multiplier6 + 0.5, 2)
+
+            del ds_current
+            t_end = time.perf_counter()
+            print(f"[TIMING F{FCST_period:03d}] Fetch/Download: {t_fetch - t_start:.2f}s | Physics+Plot: {t_loop - t_fetch:.2f}s | Cleanup: {t_end - t_loop:.2f}s")
+            gc.collect()
+
+    print("\n--- Running Final Cleanup Sweep & Sync ---")
+    if 'Modelb' in locals() and 'date_for_filename' in locals():
+        _sync_folder_to_shared_drive(Modela, Modelb, date_for_filename)
+    print("Processing complete. Workspace storage cleared.")
