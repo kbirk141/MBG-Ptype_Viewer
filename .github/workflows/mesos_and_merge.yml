@@ -134,6 +134,10 @@ jobs:
             fi
           )
 
+      # Stamp all newly generated/merged PNGs before uploading to GitHub Releases
+      - name: Stamp Updated Timestamps on PlanViewFiles
+        run: micromamba run -n mbg-weather python scripts/stamp_images.py
+
       # 6. Upload All Meso & Combined PNGs to GitHub Release
       - name: Upload Meso & Combined PlanViewFiles to GitHub Release
         env:
