@@ -49,12 +49,13 @@ jobs:
               if "RRFS" in f:
                   m = re.search(r"(00Z|06Z|12Z|18Z)", f)
                   return f"images-rrfs-{m.group(1).lower()}" if m else "images-rrfs"
+              if "ECMWF" in f or "EPS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-ecmwf-{m.group(1).lower()}" if m else "images-ecmwf"
               if "GEFS" in f:
                   return "images-gefs"
               if "GEPS" in f:
                   return "images-geps"
-              if "ECMWF" in f or "EPS" in f:
-                  return "images-ecmwf"
               if "HRRR" in f:
                   return "images-hrrr"
               if "MESO" in f or "COMBINED" in f:
@@ -136,7 +137,8 @@ jobs:
           import os, shutil, subprocess, time
 
           tags = [
-              "images-globals", "images-hrrr", "images-ecmwf",
+              "images-globals", "images-hrrr",
+              "images-ecmwf-00z", "images-ecmwf-06z", "images-ecmwf-12z", "images-ecmwf-18z",
               "images-rrfs-00z", "images-rrfs-06z", "images-rrfs-12z", "images-rrfs-18z",
               "images-merged"
           ]
