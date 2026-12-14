@@ -25,7 +25,7 @@ def load_stamp_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def get_modified_pngs() -> list[Path]:
-    """Returns newly generated/updated individual model PNGs (skips Combined panels and prior release files)."""
+    """Returns newly generated/updated individual model PNGs (skips Combined panels and already-stamped/restored files)."""
     root = Path("public/PlanViewFiles")
     if not root.exists():
         return []
@@ -34,7 +34,7 @@ def get_modified_pngs() -> list[Path]:
     for p in root.rglob("*.png"):
         if "Combined" in str(p):
             continue
-        # Files restored from prior GitHub Releases have mtime set to 0; skip them
+        # mtime == 0 means restored/uploaded; mtime == 1 means already stamped in this run
         if p.stat().st_mtime <= 1:
             continue
         png_paths.append(p)
@@ -70,8 +70,9 @@ def stamp_png(png_path: Path, label_text: str) -> None:
         )
         draw.text((x, y), label_text, fill=(0, 0, 0), font=font)
         rgb.save(png_path, format="PNG")
-    # Mark as already stamped so subsequent stamp_images.py calls in the same job don't double-stamp it
-    os.utime(png_path, (0, 0))
+    # Mark mtime=1 (stamped, awaiting upload) so stamp_images.py skips it (<= 1)
+    # while /tmp/upload_new_assets.py still uploads it (only skips mtime == 0), then sets mtime=0.
+    os.utime(png_path, (1, 1))
 
 
 def main() -> None:
