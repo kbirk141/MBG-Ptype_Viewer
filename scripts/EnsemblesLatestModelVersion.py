@@ -908,17 +908,19 @@ def _compute_thermo_and_ptypes_core(
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
             mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+
+# ---> REPLACE FROM HERE <---
     elif model_upper in ("GFS", "GEFS_MEAN") or is_gefs:
         if FCST_period == 0:
             TPTimeNOW = TP1
             ProbIceTimePrior = ProbIcePresent
         elif FCST_period % 6 == 3 or TPTimePrior is None:
             TPTimeNOW = TP1
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
         elif FCST_period % 6 == 0:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif is_ecmwf or model_upper in ("GEM", "GDPS") or is_geps:
         if FCST_period <= 3 or TPTimePrior is None:
@@ -926,15 +928,16 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
+    # ---> TO HERE <---
     else:
         if FCST_period <= 3 or TPTimePrior is None:
             TPTimeNOW = TP1
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
 
     # Filter out sub-0.005" GRIB packing / numerical drizzle noise
