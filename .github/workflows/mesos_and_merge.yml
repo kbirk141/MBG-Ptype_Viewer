@@ -2,7 +2,7 @@ name: Meso Models & Combined Panels
 
 on:
   schedule:
-    # HRRR, RRFS, and latest available ECMWF cycle (00:59, 06:59, 12:59, 18:59 UTC)
+    # HRRR, RRFS, and latest available ECMWF cycle (00:49, 06:49, 12:49, 18:49 UTC)
     - cron: '49 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p public/PlanViewFiles /tmp/prev_assets
-          for TAG in images-mesos images-globals; do
+          for TAG in images-hrrr images-ecmwf images-rrfs-00z images-rrfs-06z images-rrfs-12z images-rrfs-18z images-merged images-globals; do
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release download "$TAG" -D /tmp/prev_assets --clobber || true
             fi
@@ -73,7 +73,7 @@ jobs:
               os.utime(full_dst, (0, 0))
           EOF
 
-      # 1. ECMWF (00:59, 06:59, 12:59, 18:59 UTC)
+      # 1. ECMWF (00:49, 06:49, 12:49, 18:49 UTC)
       - name: Run ECMWF
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         run: |
@@ -81,7 +81,7 @@ jobs:
           (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-      # 2. HRRR (00:59, 06:59, 12:59, 18:59 UTC)
+      # 2. HRRR (00:49, 06:49, 12:49, 18:49 UTC)
       - name: Run HRRR
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         run: |
@@ -89,7 +89,7 @@ jobs:
           (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
 
-      # 3. RRFS (00:59, 06:59, 12:59, 18:59 UTC)
+      # 3. RRFS (00:49, 06:49, 12:49, 18:49 UTC)
       - name: Run RRFS
         if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         run: |
@@ -139,33 +139,59 @@ jobs:
       - name: Stamp Updated Timestamps on PlanViewFiles
         run: micromamba run -n mbg-weather python scripts/stamp_images.py
 
-      # 6. Upload All Meso & Combined PNGs to GitHub Release
-      - name: Upload Meso & Combined PlanViewFiles to GitHub Release
+      # 6. Upload PNGs to Dedicated Model/Cycle GitHub Releases (stays well under 1,000 assets/release)
+      - name: Upload PlanViewFiles to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: images-mesos
         run: |
           set -e
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "PlanView Images (Mesos & Combined)" --notes "Automated Meso and Combined PlanViewFiles"
-          fi
-
-          mkdir -p /tmp/release_assets
           python3 - <<'EOF'
-          import os, shutil
-          src_root = "public/PlanViewFiles"
-          dst_root = "/tmp/release_assets"
-          count = 0
-          for root, _, files in os.walk(src_root):
-              for f in files:
-                  full_path = os.path.join(root, f)
-                  rel_path = os.path.relpath(full_path, src_root)
-                  flat_name = rel_path.replace(os.sep, "__")
-                  shutil.copy2(full_path, os.path.join(dst_root, flat_name))
-                  count += 1
-          print(f"Prepared {count} files for release upload.")
-          EOF
+          import os, re, shutil, subprocess
 
-          if [ -n "$(ls -A /tmp/release_assets)" ]; then
-            find /tmp/release_assets -type f -print0 | xargs -0 -r gh release upload "$RELEASE_TAG" --clobber
-          fi
+          src_root = "public/PlanViewFiles"
+          stage_root = "/tmp/release_batches"
+          os.makedirs(stage_root, exist_ok=True)
+
+          def get_tag(top_folder: str) -> str:
+              f = top_folder.upper()
+              if "RRFS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-rrfs-{m.group(1).lower()}" if m else "images-rrfs"
+              if "GEFS" in f:
+                  return "images-gefs"
+              if "GEPS" in f:
+                  return "images-geps"
+              if "ECMWF" in f or "EPS" in f:
+                  return "images-ecmwf"
+              if "HRRR" in f:
+                  return "images-hrrr"
+              if "MESO" in f or "COMBINED" in f:
+                  return "images-merged"
+              return "images-globals"
+
+          batches = {}
+          for root, _, files in os.walk(src_root):
+              for fname in files:
+                  full_path = os.path.join(root, fname)
+                  rel_path = os.path.relpath(full_path, src_root)
+                  top_folder = rel_path.split(os.sep)[0]
+                  tag = get_tag(top_folder)
+                  flat_name = rel_path.replace(os.sep, "__")
+                  tag_dir = os.path.join(stage_root, tag)
+                  os.makedirs(tag_dir, exist_ok=True)
+                  shutil.copy2(full_path, os.path.join(tag_dir, flat_name))
+                  batches.setdefault(tag, []).append(os.path.join(tag_dir, flat_name))
+
+          for tag, file_list in batches.items():
+              print(f"Uploading {len(file_list)} files to release '{tag}'...")
+              check = subprocess.run(["gh", "release", "view", tag], capture_output=True)
+              if check.returncode != 0:
+                  subprocess.run([
+                      "gh", "release", "create", tag,
+                      "--title", f"PlanView Images ({tag})",
+                      "--notes", f"Automated PlanViewFiles for {tag}"
+                  ], check=True)
+              for i in range(0, len(file_list), 100):
+                  chunk = file_list[i:i+100]
+                  subprocess.run(["gh", "release", "upload", tag, "--clobber", *chunk], check=True)
+          EOF
