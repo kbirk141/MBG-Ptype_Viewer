@@ -288,14 +288,18 @@
 (function () {
   const RELEASE_BASE = "https://github.com/kbirk141/MBG-Ptype_Viewer/releases/download";
 
-  // Maps the top-level PlanViewFiles folder name to its GitHub Release tag
+// Maps the top-level PlanViewFiles folder name to its GitHub Release tag
   function getReleaseTag(topFolder) {
     const f = topFolder.toUpperCase();
-    if (f.includes("RRFS")) return "images-rrfs";
+    if (f.includes("RRFS")) {
+      const m = f.match(/(00Z|06Z|12Z|18Z)/);
+      return m ? `images-rrfs-${m[1].toLowerCase()}` : "images-rrfs";
+    }
     if (f.includes("GEFS")) return "images-gefs";
     if (f.includes("GEPS")) return "images-geps";
     if (f.includes("ECMWF") || f.includes("EPS")) return "images-ecmwf";
-    if (f.includes("HRRR") || f.includes("MESO")) return "images-mesos";
+    if (f.includes("HRRR")) return "images-hrrr";
+    if (f.includes("MESO") || f.includes("COMBINED")) return "images-merged";
     return "images-globals";
   }
 
