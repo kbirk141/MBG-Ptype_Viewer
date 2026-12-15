@@ -787,8 +787,7 @@ def _compute_thermo_and_ptypes_core(
     totalNegativeEnergy_np += sfcEnergyNeg_np
     totalNegativeEnergy_np = np.where(wasBelowWarmLayer_np, 0, totalNegativeEnergy_np)
 
-    # GEFS reports RH w.r.t. liquid water across 50 mb spacing; use 70% RH and 750 m height-bounded lookback
-    dry_rh_thresh = 70.0 if (model_upper == "GEFS_MEAN" or is_gefs) else 75.0
+    dry_rh_thresh = 75.0
 
     temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
     rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
@@ -868,7 +867,7 @@ def _compute_thermo_and_ptypes_core(
     ProbIcePresent = xr.where(MaxTAloft1 < -14, 100, ProbIcePresent)
     ProbIcePresent = xr.where((layerRH / totalAllowedLayers) < 85, 100, ProbIcePresent)
 
-    if model_upper == "GEFS_MEAN" or is_gefs:
+    if model_upper in ("GEFS_MEAN", "GEM", "GDPS") or is_gefs or is_geps or is_ecmwf:
         ProbIcePresent = xr.where(surface_rh <= 60, 100, ProbIcePresent)
         if lvl_axis == -3:
             max_t2_list = [
@@ -1175,6 +1174,7 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
         return state_val
 
     tp_prior_sub = _slice_state_to_active(ens_state.get("TPTimePrior"), fill_val=np.nan)
+    # If any active member had no prior step (NaN), force reset of bucket subtraction for that member
     if isinstance(tp_prior_sub, xr.DataArray) and np.isnan(tp_prior_sub.values).any():
         tp_prior_sub = tp_prior_sub.fillna(0.0)
 
@@ -1865,7 +1865,7 @@ def _decode_ecmwf_herbie(download_payload):
 def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     """
     Thread-safe, multi-mirror downloader for all 51 ECMWF IFS Ensemble members:
-    - Control forecast (number=0) from product='oper'
+    - Control forecast (number=0) from product='oper' (since IFS Cycle 50r1 merged control into stream=oper)
     - 50 perturbed members (number=1..50) from product='enfo'
     """
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
@@ -2218,9 +2218,9 @@ def _decode_gem_herbie(download_payload):
 
 
 def process_geps_model(fcst_period, model_run_date, date_for_filename):
-    """Parallelized, retry-verified downloader for Canadian GEPS (21 members) from ECCC MSC Datamart."""
-    #levels = (1000, 925, 850, 700, 600, 500, 400)
+    """Parallelized, retry-verified downloader for Canadian GEPS (21 members) across all 14 standard pressure levels."""
     levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
+
     with _CACHE_LOCK:
         need_orog = (_GEPS_CACHE["orog"] is None)
 
@@ -2239,6 +2239,7 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
         requests_list.append(("APCP", "SFC_0", fcst_period))
 
     for lvl in levels:
+        # Match both 4-digit zero-padded (ISBL_0850) and unpadded (ISBL_850) ECCC filenames
         lvl_regex = f"ISBL_0?{lvl}"
         requests_list.extend([
             ("TMP", lvl_regex, fcst_period),
