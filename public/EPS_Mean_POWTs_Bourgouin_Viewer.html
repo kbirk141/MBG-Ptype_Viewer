@@ -188,7 +188,10 @@
     }
     if (f.includes("GEFS")) return "images-gefs";
     if (f.includes("GEPS")) return "images-geps";
-    if (f.includes("HRRR")) return "images-hrrr";
+    if (f.includes("HRRR")) {
+      const m = f.match(/([0-9]{2}Z)/);
+      return m ? `images-hrrr-${m[1].toLowerCase()}` : "images-hrrr";
+    }
     if (f.includes("MESO") || f.includes("COMBINED")) return "images-merged";
     return "images-globals";
   }
