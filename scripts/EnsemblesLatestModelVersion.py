@@ -787,7 +787,8 @@ def _compute_thermo_and_ptypes_core(
     totalNegativeEnergy_np += sfcEnergyNeg_np
     totalNegativeEnergy_np = np.where(wasBelowWarmLayer_np, 0, totalNegativeEnergy_np)
 
-    dry_rh_thresh = 75.0
+ # GEFS reports RH w.r.t. liquid water across 50 mb spacing; use 70% RH and 750 m height-bounded lookback
+    dry_rh_thresh = 70.0 if (model_upper == "GEFS_MEAN" or is_gefs) else 75.0
 
     temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
     rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
@@ -812,7 +813,35 @@ def _compute_thermo_and_ptypes_core(
 
         mask_topo = ((currentLevelGH_np - topo_np) > 0) & ((currentLevelGH_np - topo_np) <= 1000)
         totalAllowedLayers_np[mask_topo] += 1
-        layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)
+        layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)   
+    
+
+#    dry_rh_thresh = 75.0
+
+ #   temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
+ #   rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
+ #   ProbIcePresent_np = np.zeros_like(tw_SFC_np)
+ #   allowableMaxGH_np = np.copy(_lvl(height_np, num_levels - 1))
+ #   bottomGHrhDry_np = _lvl(rh_c_np, 0) < dry_rh_thresh
+ #   layerRH_np = np.zeros_like(tw_SFC_np)
+
+ #   for i in range(num_levels - 1):
+ #       currentLevelGH_np = _lvl(height_np, i)
+ #       rh_i = _lvl(rh_c_np, i)
+ #       currentLevelGHrhDry_np = rh_i < dry_rh_thresh
+ #       for back in (1, 2):
+ #           if i >= back:
+ #               within_750m = (currentLevelGH_np - _lvl(height_np, i - back)) <= 750.0
+ #               currentLevelGHrhDry_np |= ((_lvl(rh_c_np, i - back) < dry_rh_thresh) & within_750m)
+
+  #      Mask_np = (currentLevelGHrhDry_np & bottomGHrhDry_np & ((currentLevelGH_np - bottomGH_np) > 1500) & (bottomGH_np < allowableMaxGH_np))
+  #      allowableMaxGH_np = np.where(Mask_np, bottomGH_np, allowableMaxGH_np)
+  #      bottomGH_np = np.where(~currentLevelGHrhDry_np, currentLevelGH_np, bottomGH_np)
+  #      bottomGHrhDry_np = np.where(bottomGH_np > 0, currentLevelGHrhDry_np, bottomGHrhDry_np)
+
+   #     mask_topo = ((currentLevelGH_np - topo_np) > 0) & ((currentLevelGH_np - topo_np) <= 1000)
+   #     totalAllowedLayers_np[mask_topo] += 1
+   #     layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)
 
     for requestedTemp in temperatureListAboveZero:
         prevRH_np = None
