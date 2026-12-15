@@ -75,8 +75,8 @@ jobs:
                       return res
                   if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
                       tag_arg = cmd[3]
-                      print(f"Release '{tag_arg}' not found during upload; ensuring release exists before retry {attempt+1}/5...")
-                      subprocess.run(
+                      print(f"Release '{tag_arg}' not found during upload; creating/publishing release before retry {attempt+1}/5...")
+                      c_res = subprocess.run(
                           [
                               "gh", "release", "create", tag_arg,
                               "--title", f"PlanView Images ({tag_arg})",
@@ -85,9 +85,11 @@ jobs:
                           ],
                           capture_output=True, text=True
                       )
+                      if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
+                          subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
                       time.sleep(10 * (attempt + 1))
                       continue
-                  if "403" in err or "rate limit" in err or "502" in err or "503" in err:
+                  if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
                       wait = min(300, 60 * (attempt + 1))
                       print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
                       time.sleep(wait)
@@ -99,9 +101,9 @@ jobs:
           def ensure_release(tag: str) -> None:
               if tag in verified_tags:
                   return
-              check = run_gh_with_retry(["gh", "release", "view", tag], allow_not_found=True)
+              check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
               if check.returncode != 0:
-                  run_gh_with_retry(
+                  c_res = run_gh_with_retry(
                       [
                           "gh", "release", "create", tag,
                           "--title", f"PlanView Images ({tag})",
@@ -110,7 +112,13 @@ jobs:
                       ],
                       allow_already_exists=True,
                   )
+                  if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
+                      run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"], allow_not_found=True)
                   time.sleep(5)
+              elif '"isDraft":true' in check.stdout.replace(" ", ""):
+                  print(f"Release '{tag}' was a draft; publishing it now...")
+                  run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"])
+                  time.sleep(3)
               verified_tags.add(tag)
               with open(verified_file, "a") as f:
                   f.write(tag + "\n")
@@ -139,14 +147,14 @@ jobs:
           for tag, items in batches.items():
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
               ensure_release(tag)
-              for i in range(0, len(items), 20):
-                  chunk_items = items[i:i+20]
+              for i in range(0, len(items), 8):
+                  chunk_items = items[i:i+8]
                   chunk_paths = [s for s, _ in chunk_items]
                   run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
                   # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
                   for _, orig_path in chunk_items:
                       os.utime(orig_path, (0, 0))
-                  time.sleep(2)
+                  time.sleep(3)
           EOF
 
       # Restore prior global & meso PNGs from GitHub Releases so merge scripts have all inputs
