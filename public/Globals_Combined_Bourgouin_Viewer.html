@@ -266,7 +266,7 @@
   cursor: pointer;
 }
 </style>
-<p><input class="slider18Z" id="valR18Z" max="84" min="0" onchange="showVal18Z(this.value)" oninput="showVal18Z(this.value)" step="3" type="range" value="0" /> <span id="range18Z">0</span> <img id="img18Z" /></p>
+<p><input class="slider18Z" id="valR18Z" max="84" min="0" onchange="showVal18Z(this.value)" oninput="showVal18Z(this.value)" step="1" type="range" value="0" /> <span id="range18Z">0</span> <img id="img18Z" /></p>
 <script>
     
     var val18Z = document.getElementById("valR18Z").value;
@@ -295,10 +295,16 @@
       const m = f.match(/(00Z|06Z|12Z|18Z)/);
       return m ? `images-rrfs-${m[1].toLowerCase()}` : "images-rrfs";
     }
+    if (f.includes("ECMWF") || f.includes("EPS")) {
+      const m = f.match(/(00Z|06Z|12Z|18Z)/);
+      return m ? `images-ecmwf-${m[1].toLowerCase()}` : "images-ecmwf";
+    }
     if (f.includes("GEFS")) return "images-gefs";
     if (f.includes("GEPS")) return "images-geps";
-    if (f.includes("ECMWF") || f.includes("EPS")) return "images-ecmwf";
-    if (f.includes("HRRR")) return "images-hrrr";
+    if (f.includes("HRRR")) {
+      const m = f.match(/([0-9]{2}Z)/);
+      return m ? `images-hrrr-${m[1].toLowerCase()}` : "images-hrrr";
+    }
     if (f.includes("MESO") || f.includes("COMBINED")) return "images-merged";
     return "images-globals";
   }
