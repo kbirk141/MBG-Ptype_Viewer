@@ -788,7 +788,8 @@ def _compute_thermo_and_ptypes_core(
     totalNegativeEnergy_np = np.where(wasBelowWarmLayer_np, 0, totalNegativeEnergy_np)
 
  # GEFS reports RH w.r.t. liquid water across 50 mb spacing; use 70% RH and 750 m height-bounded lookback
-    dry_rh_thresh = 70.0 if (model_upper == "GEFS_MEAN" or is_gefs) else 75.0
+  #  dry_rh_thresh = 70.0 if (model_upper == "GEFS_MEAN" or is_gefs) else 75.0
+    dry_rh_thresh = 70.0 if (model_upper in ("GEFS_MEAN", "GEM", "GDPS") or is_gefs or is_geps or is_ecmwf) else 75.0
 
     temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
     rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
