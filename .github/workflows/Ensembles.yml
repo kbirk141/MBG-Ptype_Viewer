@@ -249,7 +249,8 @@ jobs:
               if tag in verified_tags:
                   return
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
-              if check.returncode != 0:
+              err = check.stderr.lower()
+              if check.returncode != 0 and ("not found" in err or "404" in err):
                   c_res = run_gh_with_retry(
                       [
                           "gh", "release", "create", tag,
@@ -262,6 +263,8 @@ jobs:
                   if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
                       run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"], allow_not_found=True)
                   time.sleep(5)
+              elif check.returncode != 0:
+                  print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
               elif '"isDraft":true' in check.stdout.replace(" ", ""):
                   print(f"Release '{tag}' was a draft; publishing it now...")
                   run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"])
@@ -308,16 +311,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUITE: ${{ matrix.suite }}
+          INPUT_CYCLE: ${{ inputs.cycle || 'auto' }}
         run: |
           python3 - <<'EOF'
-          import os, subprocess, time
+          import datetime, os, subprocess, time
 
           suite = os.environ["SUITE"]
+          input_cycle = os.environ["INPUT_CYCLE"]
+          utc_hr = datetime.datetime.now(datetime.timezone.utc).hour
+
+          if input_cycle != "auto":
+              cyc = input_cycle.lower()
+          elif suite == "ecmwf":
+              cyc = "12z" if 0 <= utc_hr < 12 else "00z"
+          elif suite == "geps":
+              cyc = "00z" if 6 <= utc_hr < 18 else "12z"
+          else:
+              cyc = f"{(utc_hr // 6) * 6:02d}z"
+
           tag_map = {
-              "rrfs": ["images-rrfs-00z", "images-rrfs-06z", "images-rrfs-12z", "images-rrfs-18z"],
+              "rrfs": [f"images-rrfs-{cyc}"],
               "gefs": ["images-gefs"],
               "geps": ["images-geps"],
-              "ecmwf": ["images-ecmwf-00z", "images-ecmwf-06z", "images-ecmwf-12z", "images-ecmwf-18z"],
+              "ecmwf": [f"images-ecmwf-{cyc}"],
           }
           tags = tag_map.get(suite, [])
           dl_dir = "/tmp/release_dl"
