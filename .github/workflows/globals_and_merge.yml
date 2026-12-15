@@ -53,9 +53,11 @@ jobs:
                   m = re.search(r"(00Z|06Z|12Z|18Z)", f)
                   return f"images-ecmwf-{m.group(1).lower()}" if m else "images-ecmwf"
               if "GEFS" in f:
-                  return "images-gefs"
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-gefs-{m.group(1).lower()}" if m else "images-gefs"
               if "GEPS" in f:
-                  return "images-geps"
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-geps-{m.group(1).lower()}" if m else "images-geps"
               if "HRRR" in f:
                   m = re.search(r"([0-9]{2}Z)", f)
                   return f"images-hrrr-{m.group(1).lower()}" if m else "images-hrrr"
