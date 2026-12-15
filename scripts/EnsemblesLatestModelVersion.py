@@ -723,9 +723,6 @@ def _compute_thermo_and_ptypes_core(
     Core vectorized thermodynamics + MBG P-types engine.
     Works seamlessly on 2D (lat, lon) deterministic arrays AND 3D (member, lat, lon) ensemble arrays!
     """
-  #  tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
-   # tw_levels = wetbulb.WetBulb(temperature_levels, rh_levels, pressure1)
-
     tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
     if hasattr(tw_SFC, "transpose"):
         tw_SFC = tw_SFC.transpose(*surface_temp.dims)
@@ -734,7 +731,6 @@ def _compute_thermo_and_ptypes_core(
     if hasattr(tw_levels, "transpose"):
         tw_levels = tw_levels.transpose(*geopotential_levels.dims)
 
-    
     tw_SFC_np = np.asarray(tw_SFC)
     topo_np = np.asarray(topo)
     tw_c_np = np.asarray(tw_levels)
@@ -861,7 +857,6 @@ def _compute_thermo_and_ptypes_core(
     totalAllowedLayers = xr.DataArray(totalAllowedLayers_np, coords=surface_temp.coords, dims=surface_temp.dims)
 
     if lvl_axis == -3:
-        # Vectorized across all ensemble members
         max_t_list = [
             ProbIceStuff.BI_calcMaxTAloft(tmp_c_np[m], height_np[m], topo_np[m] if topo_np.ndim == 3 else topo_np, 609.6)
             for m in range(tmp_c_np.shape[0])
@@ -873,9 +868,19 @@ def _compute_thermo_and_ptypes_core(
     ProbIcePresent = xr.where(MaxTAloft1 < -14, 100, ProbIcePresent)
     ProbIcePresent = xr.where((layerRH / totalAllowedLayers) < 85, 100, ProbIcePresent)
 
-    if model_upper == "GEFS_MEAN":
+    if model_upper == "GEFS_MEAN" or is_gefs:
         ProbIcePresent = xr.where(surface_rh <= 60, 100, ProbIcePresent)
-        MaxTAloft2 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 915)
+        if lvl_axis == -3:
+            max_t2_list = [
+                ProbIceStuff.BI_calcMaxTAloft(
+                    tmp_c_np[m], height_np[m],
+                    topo_np[m] if topo_np.ndim == 3 else topo_np, 915
+                )
+                for m in range(tmp_c_np.shape[0])
+            ]
+            MaxTAloft2 = np.stack(max_t2_list, axis=0)
+        else:
+            MaxTAloft2 = ProbIceStuff.BI_calcMaxTAloft(tmp_c_np, height_np, topo_np, 915)
         ProbIcePresent = xr.where(MaxTAloft2 < -10, 100, ProbIcePresent)
 
     ProbIcePresent = ProbIcePresent.clip(0, 100)
@@ -886,14 +891,14 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif is_rrfs:
         TPTimeNOW = np.maximum(TP1, 0.0)
         if FCST_period <= 1 or TPTimePrior is None:
             ProbIceTimePrior = ProbIcePresent
         else:
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif model_upper in ("RAP", "HRRR", "HRDPS"):
         if FCST_period <= 1 or TPTimePrior is None:
@@ -901,7 +906,7 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif model_upper == "NAM":
         if FCST_period <= 3 or Multiplier12 % 1 == 0 or TPTimePrior is None:
@@ -909,10 +914,8 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TP1 > 0.01)
+            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
-
-# ---> REPLACE FROM HERE <---
     elif model_upper in ("GFS", "GEFS_MEAN") or is_gefs:
         if FCST_period == 0:
             TPTimeNOW = TP1
@@ -933,7 +936,6 @@ def _compute_thermo_and_ptypes_core(
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
             mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
-    # ---> TO HERE <---
     else:
         if FCST_period <= 3 or TPTimePrior is None:
             TPTimeNOW = TP1
@@ -1173,7 +1175,6 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
         return state_val
 
     tp_prior_sub = _slice_state_to_active(ens_state.get("TPTimePrior"), fill_val=np.nan)
-    # If any active member had no prior step (NaN), force reset of bucket subtraction for that member
     if isinstance(tp_prior_sub, xr.DataArray) and np.isnan(tp_prior_sub.values).any():
         tp_prior_sub = tp_prior_sub.fillna(0.0)
 
@@ -1402,7 +1403,7 @@ def process_standard_model(fcst_period, model_run_date, date_for_filename, model
 
 
 def process_gefs_model(fcst_period, model_run_date, model_a="GEFS_MEM00"):
-    """Thread-safe network download for GEFS 0.5-deg ensemble members (c00, p01..p30) or GEFS_MEAN."""
+    """Thread-safe network download for GEFS 0.5-deg members combining atmos.5 (pgrb2ap5) + atmos.5b (pgrb2bp5)."""
     model_upper = model_a.upper()
     _, gefs_member = _parse_gefs_member(model_upper)
     if model_upper == "GEFS_MEAN":
@@ -1417,48 +1418,69 @@ def process_gefs_model(fcst_period, model_run_date, model_a="GEFS_MEM00"):
         bucket_start = ((fcst_period - 1) // 6) * 6
         surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
 
-    gefs_levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
-    pressure_levels = [
-        f":{var}:{lvl} mb:"
-        for lvl in gefs_levels
-        for var in ("TMP", "HGT", "RH")
-    ]
+    # pgrb2ap5 (atmos.5) holds 1000, 925, 850, 700, 500, 400 mb; pgrb2bp5 (atmos.5b) holds the 50 mb intermediate levels
+    levels_a = (1000, 925, 850, 700, 500, 400)
+    levels_b = (950, 900, 800, 750, 650, 600, 550, 450)
 
-    search_string = "|".join(surface_vars + pressure_levels)
+    search_a = "|".join(surface_vars + [f":{v}:{lvl} mb:" for lvl in levels_a for v in ("TMP", "HGT", "RH")])
+    search_b = "|".join([f":{v}:{lvl} mb:" for lvl in levels_b for v in ("TMP", "HGT", "RH")])
+
     save_dir = str(WORK_TMP_DIR / model_upper)
     os.makedirs(save_dir, exist_ok=True)
 
-    H = Herbie(
-        model_run_date,
-        model="gefs",
-        product="atmos.5",
-        member=gefs_member,
-        fxx=fcst_period,
-        priority=["aws", "nomads"],
-        save_dir=save_dir,
-    )
-    if H.grib is None:
-        print(f"{model_upper} hour {fcst_period} not yet available on AWS.")
-        return None, "gefs"
+    def _fetch_gefs_prod(prod, search_str):
+        h_obj = Herbie(
+            model_run_date,
+            model="gefs",
+            product=prod,
+            member=gefs_member,
+            fxx=fcst_period,
+            priority=["aws", "nomads"],
+            save_dir=save_dir,
+        )
+        if h_obj.grib is None:
+            return h_obj, None
+        sub_path = h_obj.download(search=search_str, overwrite=True, verbose=False)
+        return h_obj, str(sub_path)
 
     try:
-        local_subset = H.download(search=search_string, overwrite=True, verbose=False)
-        return (H, str(local_subset)), "gefs"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_a = pool.submit(_fetch_gefs_prod, "atmos.5", search_a)
+            fut_b = pool.submit(_fetch_gefs_prod, "atmos.5b", search_b) if gefs_member != "mean" else None
+            H_a, local_a = fut_a.result()
+            H_b, local_b = fut_b.result() if fut_b is not None else (None, None)
     except Exception as e:
         print(f"Error downloading {model_upper} hour {fcst_period}: {e}")
-        _cleanup_herbie_files([H])
         return None, "gefs"
+
+    if local_a is None:
+        print(f"{model_upper} hour {fcst_period} not yet available on AWS.")
+        _cleanup_herbie_files([H_a, H_b])
+        return None, "gefs"
+
+    return ("GEFS", H_a, local_a, H_b, local_b), "gefs"
 
 
 def _decode_standard_herbie(download_payload, model_upper):
-    """Decodes the pre-subsetted local GRIB2 file on the main thread (eccodes-safe)."""
-    H, local_subset = download_payload
+    """Decodes pre-subsetted local GRIB2 file(s) on the main thread (eccodes-safe)."""
+    if len(download_payload) == 5 and download_payload[0] == "GEFS":
+        _, H_a, local_a, H_b, local_b = download_payload
+        herbie_list = [H_a, H_b]
+        file_list = [f for f in (local_a, local_b) if f and os.path.exists(f)]
+    else:
+        H, local_subset = download_payload
+        herbie_list = [H]
+        file_list = [local_subset] if local_subset and os.path.exists(local_subset) else []
+
     min_lat, max_lat, min_lon, max_lon = 35.0, 46.0, 264.0, 277.0
+    ds_list = []
     try:
-        ds_list = cfgrib.open_datasets(local_subset, backend_kwargs={"indexpath": ""})
+        for f_path in file_list:
+            ds_list.extend(cfgrib.open_datasets(f_path, backend_kwargs={"indexpath": ""}))
 
         merged_vars = {}
         ref_coords = {}
+        upper_air_buckets = {}
 
         for ds in ds_list:
             if 'isobaricInhPa' in ds.dims:
@@ -1472,12 +1494,19 @@ def _decode_standard_herbie(download_payload, model_upper):
                 ref_coords['latitude'] = ds_sub.coords['latitude']
             if 'longitude' not in ref_coords and 'longitude' in ds_sub.coords:
                 ref_coords['longitude'] = ds_sub.coords['longitude']
-            if 'isobaricInhPa' in ds_sub.dims and 'isobaricInhPa' not in ref_coords:
-                ref_coords['isobaricInhPa'] = ds_sub.coords['isobaricInhPa']
 
             for var_name, da in ds_sub.data_vars.items():
                 drop_c = [c for c in da.coords if c not in da.dims]
-                merged_vars[var_name] = da.drop_vars(drop_c)
+                da_clean = da.drop_vars(drop_c)
+                if 'isobaricInhPa' in da_clean.dims:
+                    upper_air_buckets.setdefault(var_name, []).append(da_clean)
+                else:
+                    merged_vars[var_name] = da_clean
+
+        for var_name, da_list in upper_air_buckets.items():
+            combined = xr.concat(da_list, dim='isobaricInhPa').sortby('isobaricInhPa', ascending=False)
+            _, unique_idx = np.unique(combined['isobaricInhPa'].values, return_index=True)
+            merged_vars[var_name] = combined.isel(isobaricInhPa=unique_idx)
 
         if model_upper.startswith("GEFS"):
             if "orog" in merged_vars:
@@ -1498,17 +1527,18 @@ def _decode_standard_herbie(download_payload, model_upper):
         print(f"Error decoding {model_upper} dataset: {e}")
         return None
     finally:
-        for ds in locals().get("ds_list", []):
+        for ds in ds_list:
             try:
                 ds.close()
             except Exception:
                 pass
-        if local_subset and os.path.exists(local_subset):
-            try:
-                os.remove(local_subset)
-            except OSError:
-                pass
-        _cleanup_herbie_files([H])
+        for f_p in file_list:
+            if f_p and os.path.exists(f_p):
+                try:
+                    os.remove(f_p)
+                except OSError:
+                    pass
+        _cleanup_herbie_files(herbie_list)
 
 
 def process_hrrr_model(fcst_period, model_run_date, date_for_filename):
@@ -1835,8 +1865,8 @@ def _decode_ecmwf_herbie(download_payload):
 def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     """
     Thread-safe, multi-mirror downloader for all 51 ECMWF IFS Ensemble members:
-      - Control forecast (number=0) from product='oper' (since IFS Cycle 50r1 merged control into stream=oper)
-      - 50 perturbed members (number=1..50) from product='enfo'
+    - Control forecast (number=0) from product='oper'
+    - 50 perturbed members (number=1..50) from product='enfo'
     """
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
     levels_str = "|".join([str(lvl) for lvl in ecmwf_levels])
@@ -2209,7 +2239,6 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
         requests_list.append(("APCP", "SFC_0", fcst_period))
 
     for lvl in levels:
-        # Match both 4-digit zero-padded (ISBL_0850) and unpadded (ISBL_850) ECCC filenames
         lvl_regex = f"ISBL_0?{lvl}"
         requests_list.extend([
             ("TMP", lvl_regex, fcst_period),
@@ -2617,6 +2646,8 @@ def _decode_payload_on_main_thread(raw_payload, model_upper, rrfs_stride=3):
             return _decode_hrrr_herbie(raw_payload)
         elif tag == "RRFS":
             return _decode_rrfs_herbie(raw_payload, stride=rrfs_stride)
+        elif tag == "GEFS":
+            return _decode_standard_herbie(raw_payload, model_upper)
         else:
             return _decode_standard_herbie(raw_payload, model_upper)
     return raw_payload
