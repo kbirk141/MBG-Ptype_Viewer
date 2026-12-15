@@ -861,8 +861,9 @@ def _compute_thermo_and_ptypes_core(
         rh_i = _lvl(rh_c_np, i)
         currentLevelGHrhDry_np = rh_i < dry_rh_thresh
         for back in (1, 2):
-            if i >= back and (currentLevelGH_np - _lvl(height_np, i - back)) <= 750.0:
-                currentLevelGHrhDry_np |= (_lvl(rh_c_np, i - back) < dry_rh_thresh)
+            if i >= back:
+                within_750m = (currentLevelGH_np - _lvl(height_np, i - back)) <= 750.0
+                currentLevelGHrhDry_np |= ((_lvl(rh_c_np, i - back) < dry_rh_thresh) & within_750m)
 
         Mask_np = (currentLevelGHrhDry_np & bottomGHrhDry_np & ((currentLevelGH_np - bottomGH_np) > 1500) & (bottomGH_np < allowableMaxGH_np))
         allowableMaxGH_np = np.where(Mask_np, bottomGH_np, allowableMaxGH_np)
