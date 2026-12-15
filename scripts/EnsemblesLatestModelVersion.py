@@ -2219,8 +2219,8 @@ def _decode_gem_herbie(download_payload):
 
 def process_geps_model(fcst_period, model_run_date, date_for_filename):
     """Parallelized, retry-verified downloader for Canadian GEPS (21 members) from ECCC MSC Datamart."""
-    levels = (1000, 925, 850, 700, 600, 500, 400)
-
+    #levels = (1000, 925, 850, 700, 600, 500, 400)
+    levels = (1000, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400)
     with _CACHE_LOCK:
         need_orog = (_GEPS_CACHE["orog"] is None)
 
