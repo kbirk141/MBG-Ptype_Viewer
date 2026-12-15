@@ -118,24 +118,37 @@ jobs:
                       res.check_returncode()
               raise RuntimeError(f"Command failed after retries: {' '.join(cmd[:4])}")
 
-          def ensure_release(tag: str) -> None:
+          def ensure_release(tag: str) -> bool:
               if tag in verified_tags:
-                  return
+                  return True
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
               err = check.stderr.lower()
               if check.returncode != 0 and ("not found" in err or "404" in err):
-                  c_res = run_gh_with_retry(
-                      [
-                          "gh", "release", "create", tag,
-                          "--title", f"PlanView Images ({tag})",
-                          "--notes", f"Automated PlanViewFiles for {tag}",
-                          "--target", "main"
-                      ],
-                      allow_already_exists=True,
-                  )
-                  if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
-                      run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"], allow_not_found=True)
-                  time.sleep(5)
+                  # Try creating once with a single short retry; avoid 15-minute sleeps on GitHub's POST /releases creation cap
+                  created = False
+                  for attempt in range(2):
+                      c_res = subprocess.run(
+                          [
+                              "gh", "release", "create", tag,
+                              "--title", f"PlanView Images ({tag})",
+                              "--notes", f"Automated PlanViewFiles for {tag}",
+                              "--target", "main"
+                          ],
+                          capture_output=True, text=True
+                      )
+                      c_err = c_res.stderr.lower()
+                      if c_res.returncode == 0 or "already exists" in c_err:
+                          if "already exists" in c_err:
+                              subprocess.run(["gh", "release", "edit", tag, "--draft=false"], capture_output=True, text=True)
+                          created = True
+                          break
+                      print(f"Could not create release '{tag}' (attempt {attempt+1}/2): {c_res.stderr.strip()}")
+                      if attempt == 0:
+                          time.sleep(15)
+                  if not created:
+                      print(f"Skipping upload for '{tag}' because GitHub blocked new release creation. Create '{tag}' once in GitHub Releases UI to permanently unblock it.")
+                      return False
+                  time.sleep(3)
               elif check.returncode != 0:
                   print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
               elif '"isDraft":true' in check.stdout.replace(" ", ""):
@@ -145,6 +158,7 @@ jobs:
               verified_tags.add(tag)
               with open(verified_file, "a") as f:
                   f.write(tag + "\n")
+              return True
 
           batches = {}
           skipped_unchanged = 0
@@ -169,7 +183,8 @@ jobs:
 
           for tag, items in batches.items():
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
-              ensure_release(tag)
+              if not ensure_release(tag):
+                  continue
               for i in range(0, len(items), 8):
                   chunk_items = items[i:i+8]
                   chunk_paths = [s for s, _ in chunk_items]
