@@ -102,7 +102,8 @@ jobs:
               if tag in verified_tags:
                   return
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
-              if check.returncode != 0:
+              err = check.stderr.lower()
+              if check.returncode != 0 and ("not found" in err or "404" in err):
                   c_res = run_gh_with_retry(
                       [
                           "gh", "release", "create", tag,
@@ -115,6 +116,8 @@ jobs:
                   if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
                       run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"], allow_not_found=True)
                   time.sleep(5)
+              elif check.returncode != 0:
+                  print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
               elif '"isDraft":true' in check.stdout.replace(" ", ""):
                   print(f"Release '{tag}' was a draft; publishing it now...")
                   run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"])
@@ -157,21 +160,29 @@ jobs:
                   time.sleep(3)
           EOF
 
-      # Restore prior global & meso PNGs from GitHub Releases so merge scripts have all inputs
+      # Restore prior global & meso PNGs for the active merge cycle only
       - name: Download existing PlanViewFiles from GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'EOF'
-          import os, shutil, subprocess, time
+          import datetime, os, shutil, subprocess, time
+
+          utc_hr = datetime.datetime.now(datetime.timezone.utc).hour
+          if 2 <= utc_hr <= 7:
+              cyc = "00z"
+          elif 8 <= utc_hr <= 13:
+              cyc = "06z"
+          elif 14 <= utc_hr <= 19:
+              cyc = "12z"
+          else:
+              cyc = "18z"
 
           tags = [
               "images-globals",
-              "images-hrrr",
-              "images-hrrr-00z", "images-hrrr-06z", "images-hrrr-12z", "images-hrrr-18z",
-              "images-ecmwf-00z", "images-ecmwf-06z", "images-ecmwf-12z", "images-ecmwf-18z",
-              "images-rrfs-00z", "images-rrfs-06z", "images-rrfs-12z", "images-rrfs-18z",
-              "images-merged"
+              f"images-hrrr-{cyc}",
+              f"images-ecmwf-{cyc}",
+              f"images-rrfs-{cyc}",
           ]
           dl_dir = "/tmp/prev_assets"
           os.makedirs(dl_dir, exist_ok=True)
