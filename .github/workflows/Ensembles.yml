@@ -209,13 +209,15 @@ jobs:
                   return "images-merged"
               return "images-globals"
 
-          def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False) -> subprocess.CompletedProcess:
+          def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False, allow_already_exists: bool = False) -> subprocess.CompletedProcess:
               for attempt in range(6):
                   res = subprocess.run(cmd, capture_output=True, text=True)
                   if res.returncode == 0:
                       return res
                   err = res.stderr.lower()
-                  if allow_not_found and ("not found" in err or "404" in err):
+                  if allow_already_exists and "already exists" in err:
+                      return res
+                  if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "502" not in err and "503" not in err:
                       return res
                   if not allow_not_found and "release not found" in err:
                       wait = 10 * (attempt + 1)
@@ -236,12 +238,15 @@ jobs:
                   return
               check = run_gh_with_retry(["gh", "release", "view", tag], allow_not_found=True)
               if check.returncode != 0:
-                  run_gh_with_retry([
-                      "gh", "release", "create", tag,
-                      "--title", f"PlanView Images ({tag})",
-                      "--notes", f"Automated PlanViewFiles for {tag}",
-                      "--target", "main"
-                  ])
+                  run_gh_with_retry(
+                      [
+                          "gh", "release", "create", tag,
+                          "--title", f"PlanView Images ({tag})",
+                          "--notes", f"Automated PlanViewFiles for {tag}",
+                          "--target", "main"
+                      ],
+                      allow_already_exists=True,
+                  )
                   time.sleep(5)
               verified_tags.add(tag)
               with open(verified_file, "a") as f:
