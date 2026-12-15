@@ -122,7 +122,8 @@ jobs:
               if tag in verified_tags:
                   return
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
-              if check.returncode != 0:
+              err = check.stderr.lower()
+              if check.returncode != 0 and ("not found" in err or "404" in err):
                   c_res = run_gh_with_retry(
                       [
                           "gh", "release", "create", tag,
@@ -135,6 +136,8 @@ jobs:
                   if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
                       run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"], allow_not_found=True)
                   time.sleep(5)
+              elif check.returncode != 0:
+                  print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
               elif '"isDraft":true' in check.stdout.replace(" ", ""):
                   print(f"Release '{tag}' was a draft; publishing it now...")
                   run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"])
@@ -177,21 +180,39 @@ jobs:
                   time.sleep(3)
           EOF
 
-      # Restore prior meso & global PNGs from GitHub Releases so merge scripts have all inputs
+      # Restore prior meso & global PNGs for the active merge cycles only (skip when running a single model)
       - name: Download existing PlanViewFiles from GitHub Releases
+        if: github.event.schedule == '49 0,6,12,18 * * *' || inputs.job == 'all' || inputs.job == 'merged'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'EOF'
-          import os, shutil, subprocess, time
+          import datetime, os, shutil, subprocess, time
 
-          tags = [
-              "images-hrrr",
-              "images-hrrr-00z", "images-hrrr-06z", "images-hrrr-12z", "images-hrrr-18z",
-              "images-ecmwf-00z", "images-ecmwf-06z", "images-ecmwf-12z", "images-ecmwf-18z",
-              "images-rrfs-00z", "images-rrfs-06z", "images-rrfs-12z", "images-rrfs-18z",
-              "images-merged", "images-globals"
-          ]
+          utc_hr = datetime.datetime.now(datetime.timezone.utc).hour
+          if 2 <= utc_hr <= 7:
+              meso_cyc = "00z"
+          elif 8 <= utc_hr <= 13:
+              meso_cyc = "06z"
+          elif 14 <= utc_hr <= 19:
+              meso_cyc = "12z"
+          else:
+              meso_cyc = "18z"
+
+          if 4 <= utc_hr <= 9:
+              glob_cyc = "00z"
+          elif 10 <= utc_hr <= 15:
+              glob_cyc = "06z"
+          elif 16 <= utc_hr <= 21:
+              glob_cyc = "12z"
+          else:
+              glob_cyc = "18z"
+
+          cycles = sorted({meso_cyc, glob_cyc})
+          tags = ["images-globals"]
+          for c in cycles:
+              tags.extend([f"images-hrrr-{c}", f"images-ecmwf-{c}", f"images-rrfs-{c}"])
+
           dl_dir = "/tmp/prev_assets"
           os.makedirs(dl_dir, exist_ok=True)
           os.makedirs("public/PlanViewFiles", exist_ok=True)
