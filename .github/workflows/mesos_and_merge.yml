@@ -3,7 +3,7 @@ name: Meso Models & Combined Panels
 on:
   schedule:
     # HRRR, RRFS, and latest available ECMWF cycle (00:49, 06:49, 12:49, 18:49 UTC)
-    - cron: '49 0,6,12,18 * * *'
+    - cron: '59 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -271,7 +271,7 @@ jobs:
 
       # 1. ECMWF (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload ECMWF
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -282,7 +282,7 @@ jobs:
 
       # 2. HRRR (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload HRRR
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -293,7 +293,7 @@ jobs:
 
       # 3. RRFS (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload RRFS
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -304,7 +304,7 @@ jobs:
 
       # 4. Combined Meso Panels
       - name: Run MesosMerged
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -323,7 +323,7 @@ jobs:
 
       # 5. Combined Global Panels
       - name: Run GlobalsMerged
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -342,7 +342,7 @@ jobs:
 
       # 6. Stamp & Upload Combined Panels
       - name: Stamp & Upload Combined Panels
-        if: github.event.schedule == '49 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
