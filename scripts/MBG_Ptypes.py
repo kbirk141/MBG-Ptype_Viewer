@@ -45,7 +45,7 @@ class MBG_Ptypes:
     def executeProbFZRA(PETotal, PETotalAloftWB, NETotalWB, ProbICE, TP, SFCTW, T):
         ne_mag = -NETotalWB
 
-        ProbFZRA = (-2.1 * ne_mag) + 458.0 + (0.2 * PETotalAloftWB)
+        ProbFZRA = (-2.1 * ne_mag) + 458.0 + (0.2 * PETotal) #PETotalAloftWB)
         ProbFZRA = np.clip(ProbFZRA, 0.0, 100.0)
 
         ProbFZRA = xr.where(PETotalAloftWB < 5.0, 0.2 * PETotalAloftWB * ProbFZRA, ProbFZRA)
