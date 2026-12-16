@@ -3527,6 +3527,33 @@ if __name__ == "__main__":
                 raise RuntimeError(f"No RRFS ensemble member {rrfs_member} run found in the last 24h.")
 
             print(f"Latest {model_upper} run found: {model_run_date} UTC")
+        elif model_upper in ("RAP", "HRRR", "RRFS"):
+            allowed_cycles = (3, 9, 15, 21) if model_upper == "RAP" else (0, 6, 12, 18)
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            model_run_date = None
+            for hr_back in range(0, 25):
+                cand_dt = (now_utc - timedelta(hours=hr_back)).replace(minute=0, second=0, microsecond=0)
+                if cand_dt.hour not in allowed_cycles:
+                    continue
+                check_kwargs = {
+                    "model": h_model,
+                    "product": h_product,
+                    "fxx": 0,
+                    "priority": ["aws"],
+                    "save_dir": str(WORK_TMP_DIR / "probe"),
+                }
+                if h_domain:
+                    check_kwargs["domain"] = h_domain
+                H_test = Herbie(cand_dt, **check_kwargs)
+                if H_test.grib is not None:
+                    model_run_date = pd.to_datetime(cand_dt)
+                    date_for_filename = model_run_date.strftime('%Y%m%d_%H')
+                    break
+
+            if model_run_date is None:
+                raise RuntimeError(f"No extended {model_upper} cycle {allowed_cycles} found on AWS in the last 24h.")
+
+            print(f"Latest extended {model_upper} run found: {model_run_date} UTC")
         else:
             latest_kwargs = {"model": h_model, "product": h_product, "fxx": 0, "periods": 12}
             if h_domain:
