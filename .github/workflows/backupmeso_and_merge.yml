@@ -1,0 +1,351 @@
+name: Meso Models & Combined Panels
+
+on:
+  schedule:
+    # HRRR, RRFS, and latest available ECMWF cycle (00:59, 01:59, 06:59, 07:59, 12:59, 13:59, 18:59, 19:59 UTC)
+    - cron: '59 0,1,6,7,12,13,18,19 * * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Target model (all, ecmwf, hrrr, rrfs, merged)'
+        required: false
+        default: 'all'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  run-mesos:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Add 8 GB swap space to prevent OOM
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
+      - name: Set up Micromamba environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          environment-name: mbg-weather
+          micromamba-version: "2.0.5-0"
+          cache-environment: true
+
+      # Create reusable incremental uploader script (uploads only mtime > 0 files, then marks mtime = 0)
+      - name: Prepare incremental release uploader
+        run: |
+          cat <<'EOF' > /tmp/upload_new_assets.py
+          import os, re, shutil, subprocess, time
+
+          src_root = "public/PlanViewFiles"
+          stage_root = "/tmp/release_batches"
+          verified_file = "/tmp/verified_release_tags.txt"
+          shutil.rmtree(stage_root, ignore_errors=True)
+          os.makedirs(stage_root, exist_ok=True)
+
+          verified_tags = set()
+          if os.path.exists(verified_file):
+              with open(verified_file) as f:
+                  verified_tags = {line.strip() for line in f if line.strip()}
+
+          def get_tag(top_folder: str) -> str:
+              f = top_folder.upper()
+              if "RRFS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-rrfs-{m.group(1).lower()}" if m else "images-rrfs"
+              if "GEFS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-gefs-{m.group(1).lower()}" if m else "images-gefs"
+              if "GEPS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-geps-{m.group(1).lower()}" if m else "images-geps"
+              if "ECMWF" in f or "EPS" in f:
+                  m = re.search(r"(00Z|06Z|12Z|18Z)", f)
+                  return f"images-ecmwf-{m.group(1).lower()}" if m else "images-ecmwf"
+              if "HRRR" in f:
+                  m = re.search(r"([0-9]{2}Z)", f)
+                  return f"images-hrrr-{m.group(1).lower()}" if m else "images-hrrr"
+              if "MESO" in f or "COMBINED" in f:
+                  return "images-merged"
+              return "images-globals"
+
+          def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False, allow_already_exists: bool = False) -> subprocess.CompletedProcess:
+              for attempt in range(6):
+                  res = subprocess.run(cmd, capture_output=True, text=True)
+                  if res.returncode == 0:
+                      return res
+                  err = res.stderr.lower()
+                  if allow_already_exists and "already exists" in err:
+                      return res
+                  if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "502" not in err and "503" not in err:
+                      return res
+                  if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
+                      tag_arg = cmd[3]
+                      print(f"Release '{tag_arg}' not found during upload; creating/publishing release before retry {attempt+1}/5...")
+                      c_res = subprocess.run(
+                          [
+                              "gh", "release", "create", tag_arg,
+                              "--title", f"PlanView Images ({tag_arg})",
+                              "--notes", f"Automated PlanViewFiles for {tag_arg}",
+                              "--target", "main"
+                          ],
+                          capture_output=True, text=True
+                      )
+                      if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
+                          subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
+                      time.sleep(10 * (attempt + 1))
+                      continue
+                  if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
+                      wait = min(300, 60 * (attempt + 1))
+                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
+                      time.sleep(wait)
+                  else:
+                      print(res.stderr)
+                      res.check_returncode()
+              raise RuntimeError(f"Command failed after retries: {' '.join(cmd[:4])}")
+
+          def ensure_release(tag: str) -> bool:
+              if tag in verified_tags:
+                  return True
+              check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
+              err = check.stderr.lower()
+              if check.returncode != 0 and ("not found" in err or "404" in err):
+                  # Try creating once with a single short retry; avoid 15-minute sleeps on GitHub's POST /releases creation cap
+                  created = False
+                  for attempt in range(2):
+                      c_res = subprocess.run(
+                          [
+                              "gh", "release", "create", tag,
+                              "--title", f"PlanView Images ({tag})",
+                              "--notes", f"Automated PlanViewFiles for {tag}",
+                              "--target", "main"
+                          ],
+                          capture_output=True, text=True
+                      )
+                      c_err = c_res.stderr.lower()
+                      if c_res.returncode == 0 or "already exists" in c_err:
+                          if "already exists" in c_err:
+                              subprocess.run(["gh", "release", "edit", tag, "--draft=false"], capture_output=True, text=True)
+                          created = True
+                          break
+                      print(f"Could not create release '{tag}' (attempt {attempt+1}/2): {c_res.stderr.strip()}")
+                      if attempt == 0:
+                          time.sleep(15)
+                  if not created:
+                      print(f"Skipping upload for '{tag}' because GitHub blocked new release creation. Create '{tag}' once in GitHub Releases UI to permanently unblock it.")
+                      return False
+                  time.sleep(3)
+              elif check.returncode != 0:
+                  print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
+              elif '"isDraft":true' in check.stdout.replace(" ", ""):
+                  print(f"Release '{tag}' was a draft; publishing it now...")
+                  run_gh_with_retry(["gh", "release", "edit", tag, "--draft=false"])
+                  time.sleep(3)
+              verified_tags.add(tag)
+              with open(verified_file, "a") as f:
+                  f.write(tag + "\n")
+              return True
+
+          batches = {}
+          skipped_unchanged = 0
+          for root, _, files in os.walk(src_root):
+              for fname in files:
+                  full_path = os.path.join(root, fname)
+                  # Skip files already uploaded or restored from Releases (mtime == 0)
+                  if os.path.getmtime(full_path) == 0:
+                      skipped_unchanged += 1
+                      continue
+                  rel_path = os.path.relpath(full_path, src_root)
+                  top_folder = rel_path.split(os.sep)[0]
+                  tag = get_tag(top_folder)
+                  flat_name = rel_path.replace(os.sep, "__")
+                  tag_dir = os.path.join(stage_root, tag)
+                  os.makedirs(tag_dir, exist_ok=True)
+                  staged_file = os.path.join(tag_dir, flat_name)
+                  os.symlink(os.path.abspath(full_path), staged_file)
+                  batches.setdefault(tag, []).append((staged_file, full_path))
+
+          print(f"Skipped {skipped_unchanged} already-uploaded/restored files.")
+
+          for tag, items in batches.items():
+              print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
+              if not ensure_release(tag):
+                  continue
+              for i in range(0, len(items), 8):
+                  chunk_items = items[i:i+8]
+                  chunk_paths = [s for s, _ in chunk_items]
+                  run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
+                  for _, orig_path in chunk_items:
+                      os.utime(orig_path, (0, 0))
+                  time.sleep(3)
+          EOF
+
+      # Restore prior meso & global PNGs for the active merge cycles only (skip when running a single model)
+      - name: Download existing PlanViewFiles from GitHub Releases
+        if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'merged'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'EOF'
+          import datetime, os, shutil, subprocess, time
+
+          utc_hr = datetime.datetime.now(datetime.timezone.utc).hour
+          if 2 <= utc_hr <= 7:
+              meso_cyc = "00z"
+          elif 8 <= utc_hr <= 13:
+              meso_cyc = "06z"
+          elif 14 <= utc_hr <= 19:
+              meso_cyc = "12z"
+          else:
+              meso_cyc = "18z"
+
+          if 4 <= utc_hr <= 9:
+              glob_cyc = "00z"
+          elif 10 <= utc_hr <= 15:
+              glob_cyc = "06z"
+          elif 16 <= utc_hr <= 21:
+              glob_cyc = "12z"
+          else:
+              glob_cyc = "18z"
+
+          cycles = sorted({meso_cyc, glob_cyc})
+          tags = ["images-globals"]
+          for c in cycles:
+              tags.extend([f"images-hrrr-{c}", f"images-ecmwf-{c}", f"images-rrfs-{c}"])
+
+          dl_dir = "/tmp/prev_assets"
+          os.makedirs(dl_dir, exist_ok=True)
+          os.makedirs("public/PlanViewFiles", exist_ok=True)
+
+          for tag in tags:
+              for attempt in range(4):
+                  res = subprocess.run(
+                      ["gh", "release", "download", tag, "-D", dl_dir, "--clobber"],
+                      capture_output=True, text=True
+                  )
+                  if res.returncode == 0:
+                      print(f"Downloaded assets from release '{tag}'.")
+                      break
+                  err = res.stderr.lower()
+                  if "not found" in err or "404" in err:
+                      break
+                  if "403" in err or "rate limit" in err:
+                      wait = 60 * (attempt + 1)
+                      print(f"Rate limited downloading '{tag}', sleeping {wait}s...")
+                      time.sleep(wait)
+                  else:
+                      break
+
+          src_root = dl_dir
+          dst_root = "public/PlanViewFiles"
+          restored = 0
+          for fname in os.listdir(src_root):
+              full_src = os.path.join(src_root, fname)
+              if not os.path.isfile(full_src):
+                  continue
+              rel_path = fname.replace("__", os.sep)
+              full_dst = os.path.join(dst_root, rel_path)
+              os.makedirs(os.path.dirname(full_dst), exist_ok=True)
+              shutil.move(full_src, full_dst)
+              os.utime(full_dst, (0, 0))
+              restored += 1
+          print(f"Restored {restored} existing images into public/PlanViewFiles.")
+          EOF
+
+      # 1. ECMWF -> Stamp & Upload Immediately
+      - name: Run & Upload ECMWF
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          python3 /tmp/upload_new_assets.py
+
+      # 2. HRRR -> Stamp & Upload Immediately
+      - name: Run & Upload HRRR
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          python3 /tmp/upload_new_assets.py
+
+      # 3. RRFS -> Stamp & Upload Immediately
+      - name: Run & Upload RRFS
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          python3 /tmp/upload_new_assets.py
+
+      # 4. Combined Meso Panels
+      - name: Run MesosMerged
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        run: |
+          set -e
+          HOUR=$(date -u +%H)
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(02|03|04|05|06|07)$ ]]; then
+              micromamba run -n mbg-weather python 00ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(08|09|10|11|12|13)$ ]]; then
+              micromamba run -n mbg-weather python 06ZMesosMerged.py
+            elif [[ "$HOUR" =~ ^(14|15|16|17|18|19)$ ]]; then
+              micromamba run -n mbg-weather python 12ZMesosMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZMesosMerged.py
+            fi
+          )
+
+      # 5. Combined Global Panels
+      - name: Run GlobalsMerged
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        run: |
+          set -e
+          HOUR=$(date -u +%H)
+          (
+            cd scripts
+            if [[ "$HOUR" =~ ^(04|05|06|07|08|09)$ ]]; then
+              micromamba run -n mbg-weather python 00ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(10|11|12|13|14|15)$ ]]; then
+              micromamba run -n mbg-weather python 06ZGlobalsMerged.py
+            elif [[ "$HOUR" =~ ^(16|17|18|19|20|21)$ ]]; then
+              micromamba run -n mbg-weather python 12ZGlobalsMerged.py
+            else
+              micromamba run -n mbg-weather python 18ZGlobalsMerged.py
+            fi
+          )
+
+      # 6. Stamp & Upload Combined Panels
+      - name: Stamp & Upload Combined Panels
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          micromamba run -n mbg-weather python scripts/stamp_images.py
+          python3 /tmp/upload_new_assets.py
