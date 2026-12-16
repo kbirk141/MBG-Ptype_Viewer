@@ -109,16 +109,12 @@
 (function () {
   const RELEASE_BASE = "https://github.com/kbirk141/MBG-Ptype_Viewer/releases/download";
 
-  // Maps the top-level PlanViewFiles folder name to its GitHub Release tag
+// Maps the top-level PlanViewFiles folder name to its GitHub Release tag
   function getReleaseTag(topFolder) {
     const f = topFolder.toUpperCase();
     if (f.includes("RRFS")) {
       const m = f.match(/(00Z|06Z|12Z|18Z)/);
       return m ? `images-rrfs-${m[1].toLowerCase()}` : "images-rrfs";
-    }
-    if (f.includes("ECMWF") || f.includes("EPS")) {
-      const m = f.match(/(00Z|06Z|12Z|18Z)/);
-      return m ? `images-ecmwf-${m[1].toLowerCase()}` : "images-ecmwf";
     }
     if (f.includes("GEFS")) {
       const m = f.match(/(00Z|06Z|12Z|18Z)/);
@@ -127,6 +123,10 @@
     if (f.includes("GEPS")) {
       const m = f.match(/(00Z|06Z|12Z|18Z)/);
       return m ? `images-geps-${m[1].toLowerCase()}` : "images-geps";
+    }
+    if (f.includes("ECMWF") || f.includes("EPS")) {
+      const m = f.match(/(00Z|06Z|12Z|18Z)/);
+      return m ? `images-ecmwf-${m[1].toLowerCase()}` : "images-ecmwf";
     }
     if (f.includes("HRRR")) {
       const m = f.match(/([0-9]{2}Z)/);
