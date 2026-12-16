@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONUNBUFFERED: "1"
+      MBG_OUTPUT_DIR: "${{ github.workspace }}/public/PlanViewFiles"
+      MBG_FCST_PERIODS: "28"
 
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +108,6 @@ jobs:
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
               err = check.stderr.lower()
               if check.returncode != 0 and ("not found" in err or "404" in err):
-                  # Try creating once with a single short retry; avoid 15-minute sleeps on GitHub's POST /releases creation cap
                   created = False
                   for attempt in range(2):
                       c_res = subprocess.run(
@@ -147,7 +148,6 @@ jobs:
           for root, _, files in os.walk(src_root):
               for fname in files:
                   full_path = os.path.join(root, fname)
-                  # Skip files already uploaded or restored from Releases (mtime == 0)
                   if os.path.getmtime(full_path) == 0:
                       skipped_unchanged += 1
                       continue
@@ -171,7 +171,6 @@ jobs:
                   chunk_items = items[i:i+8]
                   chunk_paths = [s for s, _ in chunk_items]
                   run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
-                  # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
                   for _, orig_path in chunk_items:
                       os.utime(orig_path, (0, 0))
                   time.sleep(3)
@@ -240,49 +239,53 @@ jobs:
           print(f"Restored {restored} existing images into public/PlanViewFiles.")
           EOF
 
-      # 1. HRDPS (02:59, 08:59, 14:59, 20:59 UTC) -> Stamp & Upload Immediately
+      # 1. HRDPS (02:49, 08:49, 14:49, 20:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload HRDPS
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MBG_MODEL: "HRDPS"
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 2. GFS (02:59, 08:59, 14:59, 20:59 UTC) -> Stamp & Upload Immediately
+      # 2. GFS (02:49, 08:49, 14:49, 20:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload GFS
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MBG_MODEL: "GFS"
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 3. RAP (02:59, 08:59, 14:59, 20:59 UTC) -> Stamp & Upload Immediately
+      # 3. RAP (02:49, 08:49, 14:49, 20:49 UTC) -> Stamp & Upload Immediately
       - name: Run & Upload RAP
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MBG_MODEL: "RAP"
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 4. GEM (02:59, 14:59 UTC — handles both on-time 02/14Z and delayed starts) -> Stamp & Upload Immediately
+      # 4. GEM (02:49, 14:49 UTC — handles both on-time 02/14Z and delayed starts) -> Stamp & Upload Immediately
       - name: Run & Upload GEM
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MBG_MODEL: "GEM"
         run: |
           set -e
           HOUR=$(date -u +%H)
           if [[ "$HOUR" =~ ^(02|03|04|05|06|14|15|16|17|18)$ || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            (cd scripts && micromamba run -n mbg-weather python GEMLatestModelVersion.py)
+            (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
             micromamba run -n mbg-weather python scripts/stamp_images.py
             python3 /tmp/upload_new_assets.py
           fi
