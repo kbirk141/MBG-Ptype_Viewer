@@ -276,6 +276,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MBG_MODEL: "RAP"
+          MBG_FCST_PERIODS: "51"   # <-- Add this line here
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
