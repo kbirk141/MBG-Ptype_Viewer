@@ -78,9 +78,11 @@ MIN_POT_PLOT_THRESHOLD = 10.0
 # Instantaneous precipitation rate thresholds (inches/hour) for P-type plotting & FZRA suppression
 # - MIN_PRATE_IN_HR: filters out trace/ending virga/drizzle when diagnosing active P-types
 # - MIN_FZRA_DRY_COLUMN_RATE: suppresses false trailing-edge FZRA when the column dries aloft (low ProbIce)
-MIN_PRATE_IN_HR = 0.005
-MIN_FZRA_DRY_COLUMN_RATE = 0.012
+# Instantaneous precipitation rate thresholds (inches/hour)
+MIN_PRATE_IN_HR = 0.002             # Captures FZDZ (~0.002-0.010 in/hr) while filtering numerical zero/virga
+MIN_FZRA_DRY_COLUMN_RATE = 0.012    # Above this rate, treat as steady FZRA regardless of surface RH
 DRY_COLUMN_PROBICE_THRESH = 35.0
+FZDZ_MIN_SFC_RH = 90.0              # Require near-surface saturation to keep light, low-ProbIce FZDZ
 
 # ==============================================================================
 # GLOBAL GEOGRAPHIC FEATURE, PROJECTION, AND COLORMAP CACHES
@@ -1041,7 +1043,14 @@ def _compute_thermo_and_ptypes_core(
     # 1. Require active precip rate >= MIN_PRATE_IN_HR so ending/virga areas aren't plotted
     # 2. Suppress FZRA when the column is drying aloft (ProbIcePresent < 35%) and rate < MIN_FZRA_DRY_COLUMN_RATE
     active_precip_mask = PrateInHr >= MIN_PRATE_IN_HR
-    drying_column_fzra_suppress = (ProbIcePresent < DRY_COLUMN_PROBICE_THRESH) & (PrateInHr < MIN_FZRA_DRY_COLUMN_RATE)
+
+    # Suppress light low-ProbIce FZRA ONLY if the near-surface layer is unsaturated (ending/evaporating precip),
+    # preserving true saturated boundary-layer FZDZ (surface_rh >= 90%).
+    drying_column_fzra_suppress = (
+        (ProbIcePresent < DRY_COLUMN_PROBICE_THRESH)
+        & (PrateInHr < MIN_FZRA_DRY_COLUMN_RATE)
+        & (surface_rh < FZDZ_MIN_SFC_RH)
+    )
     PtypeRateGate = xr.where(active_precip_mask, PrateInHr, 0.0)
 
     ProbRA_da = xr.DataArray(np.nan_to_num(np.asarray(ProbRA)), coords=surface_temp.coords, dims=surface_temp.dims)
