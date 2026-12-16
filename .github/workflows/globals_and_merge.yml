@@ -68,7 +68,8 @@ jobs:
               return "images-globals"
 
           def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False, allow_already_exists: bool = False) -> subprocess.CompletedProcess:
-              for attempt in range(6):
+              max_attempts = 5
+              for attempt in range(max_attempts):
                   res = subprocess.run(cmd, capture_output=True, text=True)
                   if res.returncode == 0:
                       return res
@@ -77,9 +78,11 @@ jobs:
                       return res
                   if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "502" not in err and "503" not in err:
                       return res
+                  if "api rate limit exceeded" in err:
+                      raise RuntimeError(f"GitHub primary API rate limit hit on {' '.join(cmd[:4])}: {res.stderr.strip()}")
                   if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
                       tag_arg = cmd[3]
-                      print(f"Release '{tag_arg}' not found during upload; creating/publishing release before retry {attempt+1}/5...")
+                      print(f"Release '{tag_arg}' not found during upload; creating/publishing before retry {attempt+1}/{max_attempts}...")
                       c_res = subprocess.run(
                           [
                               "gh", "release", "create", tag_arg,
@@ -89,13 +92,17 @@ jobs:
                           ],
                           capture_output=True, text=True
                       )
-                      if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
-                          subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
+                      if c_res.returncode != 0:
+                          print(f"gh release create '{tag_arg}' failed: {c_res.stderr.strip()}")
+                          if "already exists" in c_res.stderr.lower():
+                              subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
+                          elif "api rate limit exceeded" in c_res.stderr.lower():
+                              raise RuntimeError(f"Rate limited creating '{tag_arg}': {c_res.stderr.strip()}")
                       time.sleep(10 * (attempt + 1))
                       continue
                   if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
                       wait = min(300, 60 * (attempt + 1))
-                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
+                      print(f"Transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/{max_attempts})...")
                       time.sleep(wait)
                   else:
                       print(res.stderr)
@@ -167,8 +174,8 @@ jobs:
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
               if not ensure_release(tag):
                   continue
-              for i in range(0, len(items), 8):
-                  chunk_items = items[i:i+8]
+              for i in range(0, len(items), 50):
+                  chunk_items = items[i:i+50]
                   chunk_paths = [s for s, _ in chunk_items]
                   run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
                   for _, orig_path in chunk_items:
