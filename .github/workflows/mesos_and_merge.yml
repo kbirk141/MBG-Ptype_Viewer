@@ -2,8 +2,8 @@ name: Meso Models & Combined Panels
 
 on:
   schedule:
-    # HRRR, RRFS, and latest available ECMWF cycle (00:49, 06:49, 12:49, 18:49 UTC)
-    - cron: '59 0,6,12,18 * * *'
+    # HRRR, RRFS, and latest available ECMWF cycle (00:59, 01:59, 06:59, 07:59, 12:59, 13:59, 18:59, 19:59 UTC)
+    - cron: '59 0,1,6,7,12,13,18,19 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -199,7 +199,7 @@ jobs:
 
       # Restore prior meso & global PNGs for the active merge cycles only (skip when running a single model)
       - name: Download existing PlanViewFiles from GitHub Releases
-        if: github.event.schedule == '49 0,6,12,18 * * *' || inputs.job == 'all' || inputs.job == 'merged'
+        if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'merged'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -269,9 +269,9 @@ jobs:
           print(f"Restored {restored} existing images into public/PlanViewFiles.")
           EOF
 
-      # 1. ECMWF (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
+      # 1. ECMWF -> Stamp & Upload Immediately
       - name: Run & Upload ECMWF
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -280,9 +280,9 @@ jobs:
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 2. HRRR (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
+      # 2. HRRR -> Stamp & Upload Immediately
       - name: Run & Upload HRRR
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -291,9 +291,9 @@ jobs:
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 3. RRFS (00:49, 06:49, 12:49, 18:49 UTC) -> Stamp & Upload Immediately
+      # 3. RRFS -> Stamp & Upload Immediately
       - name: Run & Upload RRFS
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -304,7 +304,7 @@ jobs:
 
       # 4. Combined Meso Panels
       - name: Run MesosMerged
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -323,7 +323,7 @@ jobs:
 
       # 5. Combined Global Panels
       - name: Run GlobalsMerged
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -342,7 +342,7 @@ jobs:
 
       # 6. Stamp & Upload Combined Panels
       - name: Stamp & Upload Combined Panels
-        if: github.event.schedule == '59 0,6,12,18 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
