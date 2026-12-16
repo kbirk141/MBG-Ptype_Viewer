@@ -75,6 +75,13 @@ COARSE_UPSAMPLE_FACTOR = 2
 # Minimum P-Type Potential (%) threshold required to plot Potentials and Dominant/Mixed P-Types
 MIN_POT_PLOT_THRESHOLD = 10.0
 
+# Instantaneous precipitation rate thresholds (inches/hour) for P-type plotting & FZRA suppression
+# - MIN_PRATE_IN_HR: filters out trace/ending virga/drizzle when diagnosing active P-types
+# - MIN_FZRA_DRY_COLUMN_RATE: suppresses false trailing-edge FZRA when the column dries aloft (low ProbIce)
+MIN_PRATE_IN_HR = 0.005
+MIN_FZRA_DRY_COLUMN_RATE = 0.012
+DRY_COLUMN_PROBICE_THRESH = 35.0
+
 # ==============================================================================
 # GLOBAL GEOGRAPHIC FEATURE, PROJECTION, AND COLORMAP CACHES
 # ==============================================================================
@@ -309,7 +316,7 @@ def RenderGenericContourSubplot(ax, x_p, y_p, extents, var, levels, cmap, title,
         cbar.ax.set_xlim(levels[0], levels[-1])
         cbar.ax.tick_params(labelsize=20)
 
-    if var2 is not None:
+    if var2 is not None and np.nanmax(var2) >= np.min(levels2):
         CS1 = ax.contour(x_p, y_p, var2, levels=levels2, colors=('k',), linewidths=1.5)
         plt.clabel(CS1, inline='true', fmt=fmt, fontsize=clabel_sz)
 
@@ -399,7 +406,7 @@ def _pack_plot_payload(fields, x_projected, y_projected, extents, stride=1, up_f
         "RAFZRAMixType", "RASNFZRAMixType", "RAPLFZRAMixType", "RASNPLFZRAMixType",
         "SLP", "RA_amounts", "SN_amounts", "SN_AmountTotal",
         "ProbIcePresent", "PL_amounts", "FZRA_amounts", "FZRA_AmountTotal",
-        "ProbSN", "ProbPL", "ProbFZRA", "ProbRA",
+        "ProbSN", "ProbPL", "ProbFZRA", "ProbRA", "PrateInHr",
     )
     payload = {
         "x_projected": x_projected,
@@ -435,7 +442,7 @@ def _worker_render_10panel(Model, Modelb, payload, date_for_filename, FCST_perio
         ax = test.add_subplot(2, 5, 1, projection=PROJ_PC)
         RenderGenericContourSubplot(ax, x_projected, y_projected, extents, totalEnergyFullPlot, np.linspace(0.001, 20, 11), plt.cm.winter, 'Total Melting Energy', [1, 5, 10, 15, 20], var2=totalEnergyFull_s, levels2=[0, 5, 10, 20, 50, 100, 250, 500], facecolor='aliceblue', draw_counties=True)
 
-        # Panel 2: Matrix Type Composition
+        # Panel 2: Matrix Type Composition (rate-gated)
         ax2 = test.add_subplot(2, 5, 2, projection=PROJ_PC)
         ptype_layers = [
             (payload["FZRAType"], np.linspace(0.001, 1.0, 15), CMAP_RED),
@@ -459,7 +466,7 @@ def _worker_render_10panel(Model, Modelb, payload, date_for_filename, FCST_perio
 
         CS_SLP = ax2.contour(x_projected, y_projected, payload["SLP"], colors=('r',), linewidths=3)
         plt.clabel(CS_SLP, inline='true', fmt='%1.0f', fontsize=25)
-        ax2.set_title('MBG Ptypes (Pot >= 10%) and MSLP', fontsize=35)
+        ax2.set_title('MBG Ptypes (Rate-Gated, Pot >= 10%) & MSLP', fontsize=32)
         AddMapData_Optimized(ax2, extents, draw_counties=True)
         ax2.legend(
             handles=LEGEND_ELEMENTS, loc='upper center', bbox_to_anchor=(0.5, -0.06),
@@ -549,8 +556,21 @@ def _worker_render_10panel(Model, Modelb, payload, date_for_filename, FCST_perio
 
 
 def _worker_render_4panel(Model, Modelb, payload, date_for_filename, FCST_period):
-    """Process-pool worker that renders and saves the 4-panel P-Type Potentials PNG (only plotting >= 10%)."""
+    """Process-pool worker that renders and saves the 4-panel P-Type Potentials PNG (only when active precip & Pot >= 10%)."""
     t1 = time.perf_counter()
+    if FCST_period < 1:
+        return f"[{Model} F{FCST_period:03d}] 4-Panel skipped (F000 analysis)"
+
+    # Only generate the 4-panel output if active precipitation rate >= MIN_PRATE_IN_HR exists in the domain
+    if "PrateInHr" in payload and np.nanmax(payload["PrateInHr"]) < MIN_PRATE_IN_HR:
+        return f"[{Model} F{FCST_period:03d}] 4-Panel skipped (no active precip >= {MIN_PRATE_IN_HR} in/hr)"
+
+    max_any_pot = max(
+        float(np.nanmax(payload[k])) for k in ("ProbSN", "ProbPL", "ProbFZRA", "ProbRA")
+    )
+    if max_any_pot < MIN_POT_PLOT_THRESHOLD:
+        return f"[{Model} F{FCST_period:03d}] 4-Panel skipped (all P-type potentials < {MIN_POT_PLOT_THRESHOLD:.0f}%)"
+
     x_projected = payload["x_projected"]
     y_projected = payload["y_projected"]
     extents = payload["extents"]
@@ -603,7 +623,7 @@ def _worker_render_4panel(Model, Modelb, payload, date_for_filename, FCST_period
         plt.close('all')
 
 
-def render_10panel_figure(Model, Modelb, fields, date_for_filename, FCST_period):
+def render_10panel_figure(Model, Modelb, fields, date_for_filename, FCST_period, also_render_4panel=True):
     """Single-process convenience wrapper for non-ensemble models."""
     model_upper = Model.upper()
     is_rrfs, _ = _parse_rrfs_member(model_upper)
@@ -613,6 +633,9 @@ def render_10panel_figure(Model, Modelb, fields, date_for_filename, FCST_period)
     payload = _pack_plot_payload(fields, x_p, y_p, extents, stride, up_factor=up_factor)
     msg = _worker_render_10panel(Model, Modelb, payload, date_for_filename, FCST_period)
     print(f" {msg}")
+    if also_render_4panel:
+        msg4 = _worker_render_4panel(Model, Modelb, payload, date_for_filename, FCST_period)
+        print(f" {msg4}")
 
 
 def _build_ptype_category_gates(ProbSN, ProbRA, ProbFZRA, ProbPL, min_pot=MIN_POT_PLOT_THRESHOLD):
@@ -641,10 +664,11 @@ def _build_ptype_category_gates(ProbSN, ProbRA, ProbFZRA, ProbPL, min_pot=MIN_PO
     }
 
 
-def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, min_pot=MIN_POT_PLOT_THRESHOLD):
+def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, PtypePrecipGate, min_pot=MIN_POT_PLOT_THRESHOLD):
     """
-    Computes all 15 dominant & mixed P-type masks, strictly restricting
-    every single and mixed category to cells where each constituent Pot >= min_pot (10%).
+    Computes all 15 dominant & mixed P-type masks, gated by instantaneous precipitation rate
+    (via PtypePrecipGate) and strictly restricting every single and mixed category to cells
+    where each constituent Pot >= min_pot (10%).
     """
     ProbSN_g = xr.where(ProbSN >= min_pot, ProbSN, 0.0)
     ProbRA_g = xr.where(ProbRA >= min_pot, ProbRA, 0.0)
@@ -652,21 +676,21 @@ def compute_dominant_ptype_layers(ProbSN, ProbRA, ProbFZRA, ProbPL, TPTimeNOW, m
     ProbPL_g = xr.where(ProbPL >= min_pot, ProbPL, 0.0)
 
     raw_masks = {
-        "RAType": MBG_Ptypes.executeDominantRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "SNType": MBG_Ptypes.executeDominantSNPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "FZRAType": MBG_Ptypes.executeDominantFZRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "PLType": MBG_Ptypes.executeDominantPLPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "FZRAPLMixType": MBG_Ptypes.executeDominantFZRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "SNPLMixType": MBG_Ptypes.executeDominantSNPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "SNFZRAMixType": MBG_Ptypes.executeDominantSNFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "SNFZRAPLMixType": MBG_Ptypes.executeDominantSNFZRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RASNMixType": MBG_Ptypes.executeDominantRASNMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RAPLMixType": MBG_Ptypes.executeDominantRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RASNPLMixType": MBG_Ptypes.executeDominantRASNPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RAFZRAMixType": MBG_Ptypes.executeDominantRAFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RASNFZRAMixType": MBG_Ptypes.executeDominantRASNFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RAPLFZRAMixType": MBG_Ptypes.executeDominantRAPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
-        "RASNPLFZRAMixType": MBG_Ptypes.executeDominantRASNPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, TPTimeNOW),
+        "RAType": MBG_Ptypes.executeDominantRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "SNType": MBG_Ptypes.executeDominantSNPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "FZRAType": MBG_Ptypes.executeDominantFZRAPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "PLType": MBG_Ptypes.executeDominantPLPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "FZRAPLMixType": MBG_Ptypes.executeDominantFZRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "SNPLMixType": MBG_Ptypes.executeDominantSNPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "SNFZRAMixType": MBG_Ptypes.executeDominantSNFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "SNFZRAPLMixType": MBG_Ptypes.executeDominantSNFZRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RASNMixType": MBG_Ptypes.executeDominantRASNMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RAPLMixType": MBG_Ptypes.executeDominantRAPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RASNPLMixType": MBG_Ptypes.executeDominantRASNPLMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RAFZRAMixType": MBG_Ptypes.executeDominantRAFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RASNFZRAMixType": MBG_Ptypes.executeDominantRASNFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RAPLFZRAMixType": MBG_Ptypes.executeDominantRAPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
+        "RASNPLFZRAMixType": MBG_Ptypes.executeDominantRASNPLFZRAMixPtype(ProbSN_g, ProbRA_g, ProbFZRA_g, ProbPL_g, PtypePrecipGate),
     }
 
     category_gates = _build_ptype_category_gates(ProbSN, ProbRA, ProbFZRA, ProbPL, min_pot=min_pot)
@@ -715,13 +739,15 @@ def compute_modal_ptype_layers(member_fields_list):
 def _compute_thermo_and_ptypes_core(
     model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
     surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-    geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+    geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw,
     FCST_period, Multiplier3, Multiplier6, Multiplier12,
     TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior
 ):
     """
     Core vectorized thermodynamics + MBG P-types engine.
     Works seamlessly on 2D (lat, lon) deterministic arrays AND 3D (member, lat, lon) ensemble arrays!
+    Uses instantaneous precipitation rate (PrateInHr) to gate P-type classification & suppress
+    trailing-edge freezing rain when precipitation is ending and the column is drying aloft.
     """
     tw_SFC = wetbulb.WetBulb(surface_temp, surface_rh, surface_press)
     if hasattr(tw_SFC, "transpose"):
@@ -787,8 +813,6 @@ def _compute_thermo_and_ptypes_core(
     totalNegativeEnergy_np += sfcEnergyNeg_np
     totalNegativeEnergy_np = np.where(wasBelowWarmLayer_np, 0, totalNegativeEnergy_np)
 
- # GEFS reports RH w.r.t. liquid water across 50 mb spacing; use 70% RH and 750 m height-bounded lookback
-  #  dry_rh_thresh = 70.0 if (model_upper == "GEFS_MEAN" or is_gefs) else 75.0
     dry_rh_thresh = 70.0 if (model_upper in ("GEFS_MEAN", "GEM", "GDPS") or is_gefs or is_geps or is_ecmwf) else 75.0
 
     temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
@@ -814,35 +838,7 @@ def _compute_thermo_and_ptypes_core(
 
         mask_topo = ((currentLevelGH_np - topo_np) > 0) & ((currentLevelGH_np - topo_np) <= 1000)
         totalAllowedLayers_np[mask_topo] += 1
-        layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)   
-    
-
-#    dry_rh_thresh = 75.0
-
- #   temperatureListAboveZero = (8, 9, 10, 11, 12, 13, 14, 15)
- #   rhGrid_np = [np.zeros_like(tw_SFC_np) for _ in range(16)]
- #   ProbIcePresent_np = np.zeros_like(tw_SFC_np)
- #   allowableMaxGH_np = np.copy(_lvl(height_np, num_levels - 1))
- #   bottomGHrhDry_np = _lvl(rh_c_np, 0) < dry_rh_thresh
- #   layerRH_np = np.zeros_like(tw_SFC_np)
-
- #   for i in range(num_levels - 1):
- #       currentLevelGH_np = _lvl(height_np, i)
- #       rh_i = _lvl(rh_c_np, i)
- #       currentLevelGHrhDry_np = rh_i < dry_rh_thresh
- #       for back in (1, 2):
- #           if i >= back:
- #               within_750m = (currentLevelGH_np - _lvl(height_np, i - back)) <= 750.0
- #               currentLevelGHrhDry_np |= ((_lvl(rh_c_np, i - back) < dry_rh_thresh) & within_750m)
-
-  #      Mask_np = (currentLevelGHrhDry_np & bottomGHrhDry_np & ((currentLevelGH_np - bottomGH_np) > 1500) & (bottomGH_np < allowableMaxGH_np))
-  #      allowableMaxGH_np = np.where(Mask_np, bottomGH_np, allowableMaxGH_np)
-  #      bottomGH_np = np.where(~currentLevelGHrhDry_np, currentLevelGH_np, bottomGH_np)
-  #      bottomGHrhDry_np = np.where(bottomGH_np > 0, currentLevelGHrhDry_np, bottomGHrhDry_np)
-
-   #     mask_topo = ((currentLevelGH_np - topo_np) > 0) & ((currentLevelGH_np - topo_np) <= 1000)
-   #     totalAllowedLayers_np[mask_topo] += 1
-   #     layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)
+        layerRH_np = np.where(mask_topo, (layerRH_np + rh_i), layerRH_np)
 
     for requestedTemp in temperatureListAboveZero:
         prevRH_np = None
@@ -914,6 +910,9 @@ def _compute_thermo_and_ptypes_core(
 
     ProbIcePresent = ProbIcePresent.clip(0, 100)
 
+    is_hourly_model = (model_upper in ("RAP", "HRRR", "NAM_NEST", "HRDPS") or is_rrfs)
+    step_hours = 1.0 if is_hourly_model else 3.0
+
     if model_upper == "NAM_NEST":
         if FCST_period <= 1 or Multiplier3 % 1 == 0 or TPTimePrior is None:
             TPTimeNOW = TP1
@@ -974,8 +973,16 @@ def _compute_thermo_and_ptypes_core(
             mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
 
-    # Filter out sub-0.005" GRIB packing / numerical drizzle noise
+    # Filter out sub-0.005" GRIB packing / numerical drizzle noise for accumulation math
     TPTimeNOW = xr.where(TPTimeNOW >= 0.005, TPTimeNOW, 0.0)
+
+    # Instantaneous precipitation rate in inches/hour (fallback to step QPF / step_hours for GEM/GEPS/HRDPS)
+    if FCST_period < 1:
+        PrateInHr = xr.zeros_like(surface_temp)
+    elif PrateInHr_raw is not None:
+        PrateInHr = xr.where(PrateInHr_raw >= 0.0, PrateInHr_raw, 0.0)
+    else:
+        PrateInHr = TPTimeNOW / step_hours
 
     ProbRA = MBG_Ptypes.executeProbRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
     ProbFZRA = MBG_Ptypes.executeProbFZRA(totalEnergyFull, totalEnergyAloft, totalNegativeEnergy, ProbIceTimePrior, TPTimeNOW, tw_SFC, surface_temp)
@@ -1012,7 +1019,7 @@ def _compute_thermo_and_ptypes_core(
         else:
             fzra_step_values = np.resize(fzra_step_values, FZRA_AmountTotal.shape)
 
-    if model_upper in ("RAP", "HRRR", "NAM_NEST", "HRDPS") or is_rrfs:
+    if is_hourly_model:
         if FCST_period <= 1:
             SN_AmountTotal = sn_step_values.copy()
             FZRA_AmountTotal = fzra_step_values.copy()
@@ -1030,18 +1037,32 @@ def _compute_thermo_and_ptypes_core(
     SN_AmountTotal_da = xr.DataArray(SN_AmountTotal, coords=surface_temp.coords, dims=surface_temp.dims)
     FZRA_AmountTotal_da = xr.DataArray(FZRA_AmountTotal, coords=surface_temp.coords, dims=surface_temp.dims)
 
+    # Gate P-Type Potentials and Dominant/Mixed P-Types using instantaneous precipitation rate:
+    # 1. Require active precip rate >= MIN_PRATE_IN_HR so ending/virga areas aren't plotted
+    # 2. Suppress FZRA when the column is drying aloft (ProbIcePresent < 35%) and rate < MIN_FZRA_DRY_COLUMN_RATE
+    active_precip_mask = PrateInHr >= MIN_PRATE_IN_HR
+    drying_column_fzra_suppress = (ProbIcePresent < DRY_COLUMN_PROBICE_THRESH) & (PrateInHr < MIN_FZRA_DRY_COLUMN_RATE)
+    PtypeRateGate = xr.where(active_precip_mask, PrateInHr, 0.0)
+
     ProbRA_da = xr.DataArray(np.nan_to_num(np.asarray(ProbRA)), coords=surface_temp.coords, dims=surface_temp.dims)
     ProbFZRA_da = xr.DataArray(np.nan_to_num(np.asarray(ProbFZRA)), coords=surface_temp.coords, dims=surface_temp.dims)
     ProbSN_da = xr.DataArray(np.nan_to_num(np.asarray(ProbSN)), coords=surface_temp.coords, dims=surface_temp.dims)
     ProbPL_da = xr.DataArray(np.nan_to_num(np.asarray(ProbPL)), coords=surface_temp.coords, dims=surface_temp.dims)
+
+    ProbRA_da = xr.where(active_precip_mask, ProbRA_da, 0.0)
+    ProbSN_da = xr.where(active_precip_mask, ProbSN_da, 0.0)
+    ProbPL_da = xr.where(active_precip_mask, ProbPL_da, 0.0)
+    ProbFZRA_da = xr.where(active_precip_mask & (~drying_column_fzra_suppress), ProbFZRA_da, 0.0)
+
     TPTimeNOW_da = xr.DataArray(np.nan_to_num(np.asarray(TPTimeNOW)), coords=surface_temp.coords, dims=surface_temp.dims)
+    PrateInHr_da = xr.DataArray(np.nan_to_num(np.asarray(PrateInHr)), coords=surface_temp.coords, dims=surface_temp.dims)
 
     RA_amounts_da = xr.DataArray(np.nan_to_num(np.asarray(RA_amounts)), coords=surface_temp.coords, dims=surface_temp.dims)
     SN_amounts_da = xr.DataArray(sn_step_values, coords=surface_temp.coords, dims=surface_temp.dims)
     PL_amounts_da = xr.DataArray(np.nan_to_num(np.asarray(PL_amounts)), coords=surface_temp.coords, dims=surface_temp.dims)
     FZRA_amounts_da = xr.DataArray(fzra_step_values, coords=surface_temp.coords, dims=surface_temp.dims)
 
-    ptype_masks = compute_dominant_ptype_layers(ProbSN_da, ProbRA_da, ProbFZRA_da, ProbPL_da, TPTimeNOW_da)
+    ptype_masks = compute_dominant_ptype_layers(ProbSN_da, ProbRA_da, ProbFZRA_da, ProbPL_da, PtypeRateGate)
 
     fields = {
         "totalEnergyFull": totalEnergyFull,
@@ -1053,6 +1074,7 @@ def _compute_thermo_and_ptypes_core(
         "ProbSN": ProbSN_da,
         "ProbPL": ProbPL_da,
         "TPTimeNOW": TPTimeNOW_da,
+        "PrateInHr": PrateInHr_da,
         "RA_amounts": RA_amounts_da,
         "SN_amounts": SN_amounts_da,
         "SN_AmountTotal": SN_AmountTotal_da,
@@ -1125,6 +1147,16 @@ def _extract_model_inputs(Model, ds, FCST_period):
         else:
             TP1 = TP / 25.4
 
+    # Instantaneous precipitation rate in inches/hour (kg m^-2 s^-1 == mm s^-1 -> * 3600 / 25.4)
+    if FCST_period < 1:
+        PrateInHr_raw = xr.zeros_like(surface_temp)
+    elif 'prate' in ds:
+        PrateInHr_raw = (ds['prate'] * 3600.0) / 25.4
+    elif 'tprate' in ds:
+        PrateInHr_raw = (ds['tprate'] * 3600.0) / 25.4
+    else:
+        PrateInHr_raw = None
+
     geopotential_levels = ds['gh']
     if is_ecmwf:
         topo = ds['z'] / 9.80665
@@ -1138,7 +1170,7 @@ def _extract_model_inputs(Model, ds, FCST_period):
     return (
         is_rrfs, is_gefs, is_geps, is_ecmwf,
         surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-        geopotential_levels, pressure1, topo, Wind, SLP, TP1
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw
     )
 
 
@@ -1151,7 +1183,7 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
         (
             is_rrfs, is_gefs, is_geps, is_ecmwf,
             surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-            geopotential_levels, pressure1, topo, Wind, SLP, TP1
+            geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw
         ) = _extract_model_inputs(Model, ds, FCST_period)
     except KeyError as e:
         print(f"Error: Variable {e} not found in the dataset for {Model}. Available: {list(ds.data_vars)}")
@@ -1160,7 +1192,7 @@ def compute_member_step(Model, ds, FCST_period, Multiplier3, Multiplier6, Multip
     return _compute_thermo_and_ptypes_core(
         model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
         surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-        geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw,
         FCST_period, Multiplier3, Multiplier6, Multiplier12,
         TPTimePrior, SN_AmountTotal, FZRA_AmountTotal, ProbIceTimePrior
     )
@@ -1177,7 +1209,7 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
         (
             is_rrfs, is_gefs, is_geps, is_ecmwf,
             surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-            geopotential_levels, pressure1, topo, Wind, SLP, TP1
+            geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw
         ) = _extract_model_inputs(Model, ds_ens, FCST_period)
     except KeyError as e:
         print(f"Error: Variable {e} not found in ensemble dataset for {Model}. Available: {list(ds_ens.data_vars)}")
@@ -1190,6 +1222,8 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
     Wind = Wind.transpose("number", *spatial_dims)
     SLP = SLP.transpose("number", *spatial_dims)
     TP1 = TP1.transpose("number", *spatial_dims)
+    if PrateInHr_raw is not None:
+        PrateInHr_raw = PrateInHr_raw.transpose("number", *spatial_dims)
     topo = topo.transpose("number", *spatial_dims)
     temperature_levels = temperature_levels.transpose("number", "isobaricInhPa", *spatial_dims)
     rh_levels = rh_levels.transpose("number", "isobaricInhPa", *spatial_dims)
@@ -1204,7 +1238,6 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
         return state_val
 
     tp_prior_sub = _slice_state_to_active(ens_state.get("TPTimePrior"), fill_val=np.nan)
-    # If any active member had no prior step (NaN), force reset of bucket subtraction for that member
     if isinstance(tp_prior_sub, xr.DataArray) and np.isnan(tp_prior_sub.values).any():
         tp_prior_sub = tp_prior_sub.fillna(0.0)
 
@@ -1215,7 +1248,7 @@ def compute_ensemble_step_vectorized(Model, ds_ens, FCST_period, ens_state):
     res = _compute_thermo_and_ptypes_core(
         model_upper, is_rrfs, is_gefs, is_geps, is_ecmwf,
         surface_temp, surface_rh, surface_press, temperature_levels, rh_levels,
-        geopotential_levels, pressure1, topo, Wind, SLP, TP1,
+        geopotential_levels, pressure1, topo, Wind, SLP, TP1, PrateInHr_raw,
         FCST_period, 0, 0, 0,
         tp_prior_sub,
         sn_tot_sub,
@@ -1273,6 +1306,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
     mean_ProbPL = _mean_da("ProbPL")
     mean_ProbIce = _mean_da("ProbIcePresent")
     mean_TPTimeNOW = _mean_da("TPTimeNOW")
+    mean_PrateInHr = _mean_da("PrateInHr")
     mean_tw_SFC = _mean_da("tw_SFC")
     mean_SLP = _mean_da("SLP")
 
@@ -1294,6 +1328,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "ProbSN": mean_ProbSN,
             "ProbPL": mean_ProbPL,
             "TPTimeNOW": mean_TPTimeNOW,
+            "PrateInHr": mean_PrateInHr,
             "RA_amounts": _mean_da("RA_amounts"),
             "SN_amounts": _mean_da("SN_amounts"),
             "SN_AmountTotal": _mean_da("SN_AmountTotal"),
@@ -1314,6 +1349,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
         "ProbPL",
         "ProbFZRA",
         "ProbRA",
+        "PrateInHr",
         "SLP",
         "SN_amounts",
         "SN_AmountTotal",
@@ -1330,12 +1366,13 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
 
     for p in percentiles:
         model_tag = f"{prefix}_P{int(p):02d}"
+        pct_rate_gate = xr.where(pct_grids["PrateInHr"][p] >= MIN_PRATE_IN_HR, pct_grids["PrateInHr"][p], 0.0)
         pct_ptype_masks = compute_dominant_ptype_layers(
             pct_grids["ProbSN"][p],
             pct_grids["ProbRA"][p],
             pct_grids["ProbFZRA"][p],
             pct_grids["ProbPL"][p],
-            mean_TPTimeNOW,
+            pct_rate_gate,
         )
         outputs[model_tag] = {
             "totalEnergyFull": pct_grids["totalEnergyFull"][p],
@@ -1347,6 +1384,7 @@ def compute_ensemble_statistics_fields(member_fields_list, percentiles=(25, 50, 
             "ProbSN": pct_grids["ProbSN"][p],
             "ProbPL": pct_grids["ProbPL"][p],
             "TPTimeNOW": mean_TPTimeNOW,
+            "PrateInHr": pct_grids["PrateInHr"][p],
             "RA_amounts": pct_grids["RA_amounts"][p],
             "SN_amounts": pct_grids["SN_amounts"][p],
             "SN_AmountTotal": pct_grids["SN_AmountTotal"][p],
@@ -1376,7 +1414,7 @@ def Looping_Model_Times(Model, Modelb, ds, date_for_filename, FCST_period, Multi
         sys.exit(1)
     t1 = time.perf_counter()
     print(f" [{Model} F{FCST_period:03d}] Physics: {t1 - t0:.2f}s")
-    render_10panel_figure(Model, Modelb, res["fields"], date_for_filename, FCST_period)
+    render_10panel_figure(Model, Modelb, res["fields"], date_for_filename, FCST_period, also_render_4panel=True)
     return Multiplier3, Multiplier6, Multiplier12, res["TP1"], res["SN_AmountTotal"], res["FZRA_AmountTotal"], res["ProbIcePresent"]
 
 
@@ -1388,16 +1426,16 @@ def process_standard_model(fcst_period, model_run_date, date_for_filename, model
     if model_upper == "RAP":
         surface_vars.append(":MSLMA:mean sea level")
         if fcst_period > 0:
-            surface_vars.append(":APCP:surface:0-")
+            surface_vars.extend([":APCP:surface:0-", ":PRATE:surface"])
     elif model_upper == "GFS":
         surface_vars.append(":MSLET:mean sea level")
         if fcst_period > 0:
             bucket_start = ((fcst_period - 1) // 6) * 6
-            surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
+            surface_vars.extend([f":APCP:surface:{bucket_start}-{fcst_period} hour acc", ":PRATE:surface"])
     else:
         surface_vars.append(":MSLET:mean sea level")
         if fcst_period > 0:
-            surface_vars.append(":APCP:surface")
+            surface_vars.extend([":APCP:surface", ":PRATE:surface"])
 
     if model_upper == "NAM":
         model_b, x, product = "NAM", 25, "awphys"
@@ -1446,7 +1484,7 @@ def process_gefs_model(fcst_period, model_run_date, model_a="GEFS_MEM00"):
     ]
     if fcst_period > 0:
         bucket_start = ((fcst_period - 1) // 6) * 6
-        surface_vars.append(f":APCP:surface:{bucket_start}-{fcst_period} hour acc")
+        surface_vars.extend([f":APCP:surface:{bucket_start}-{fcst_period} hour acc", ":PRATE:surface:"])
 
     # pgrb2ap5 (atmos.5) holds 1000, 925, 850, 700, 500, 400 mb; pgrb2bp5 (atmos.5b) holds the 50 mb intermediate levels
     levels_a = (1000, 925, 850, 700, 500, 400)
@@ -1579,7 +1617,7 @@ def process_hrrr_model(fcst_period, model_run_date, date_for_filename):
         ":UGRD:10 m above ground:", ":VGRD:10 m above ground:"
     ]
     if fcst_period > 0:
-        surface_vars.append(":APCP:surface:0-")
+        surface_vars.extend([":APCP:surface:0-", ":PRATE:surface:"])
 
     pressure_levels = []
     for level in range(400, 1001, 25):
@@ -1668,7 +1706,7 @@ def process_rrfs_model(fcst_period, model_run_date, date_for_filename, model_a="
         ":UGRD:10 m above ground:", ":VGRD:10 m above ground:"
     ]
     if fcst_period > 0:
-        sfc_vars.append(f":APCP:surface:{fcst_period - 1}-{fcst_period} hour acc")
+        sfc_vars.extend([f":APCP:surface:{fcst_period - 1}-{fcst_period} hour acc", ":PRATE:surface:"])
     sfc_search = "|".join(sfc_vars)
 
     save_dir = str(WORK_TMP_DIR / model_upper)
@@ -1771,7 +1809,7 @@ def process_ecmwf_model(fcst_period, model_run_date, date_for_filename, resoluti
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
     levels_str = "|".join([str(lvl) for lvl in ecmwf_levels])
 
-    sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|z|10u|10v"
+    sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|tprate|sp|z|10u|10v"
     sfc_search = f":({sfc_vars}):sfc:"
     prs_search = f":(t|gh|r):({levels_str}):pl:"
     combined_search = f"{sfc_search}|{prs_search}"
@@ -1901,9 +1939,9 @@ def process_ecmwf_ens_model(fcst_period, model_run_date, resolution="0p25"):
     ecmwf_levels = (1000, 925, 850, 700, 600, 500, 400)
     levels_str = "|".join([str(lvl) for lvl in ecmwf_levels])
 
-    sfc_vars = "2t|2d|msl|sp|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|10u|10v"
+    sfc_vars = "2t|2d|msl|sp|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|tprate|sp|10u|10v"
     combined_search = f":({sfc_vars}):sfc:|:(t|gh|r):({levels_str}):pl:"
-    ctrl_sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|sp|z|10u|10v"
+    ctrl_sfc_vars = "2t|2d|msl|sp|z|10u|10v" if fcst_period == 0 else "2t|2d|msl|tp|tprate|sp|z|10u|10v"
     ctrl_search = f":({ctrl_sfc_vars}):sfc:|:(t|gh|r):({levels_str}):pl:"
 
     save_dir = str(WORK_TMP_DIR / "ECMWF_ENS" / f"f{fcst_period:03d}")
@@ -2269,7 +2307,6 @@ def process_geps_model(fcst_period, model_run_date, date_for_filename):
         requests_list.append(("APCP", "SFC_0", fcst_period))
 
     for lvl in levels:
-        # Match both 4-digit zero-padded (ISBL_0850) and unpadded (ISBL_850) ECCC filenames
         lvl_regex = f"ISBL_0?{lvl}"
         requests_list.extend([
             ("TMP", lvl_regex, fcst_period),
