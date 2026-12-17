@@ -37,7 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONUNBUFFERED: "1"
-
+      MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
+      
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
