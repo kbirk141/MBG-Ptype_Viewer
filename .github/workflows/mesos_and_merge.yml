@@ -10,20 +10,6 @@ on:
         description: 'Target model (all, ecmwf, hrrr, rrfs, merged)'
         required: false
         default: 'all'
-      run_deterministic:
-        description: 'Also run operational/deterministic models (ECMWF, HRRR, RRFS)'
-        required: false
-        default: true
-        type: boolean
-      run_ensembles:
-        description: 'Also run ensemble models (ECMWF_ENSEMBLE, RRFS_ENSEMBLE)'
-        required: false
-        default: true
-        type: boolean
-      plot_members:
-        description: 'Also plot individual ensemble members (true/false)'
-        required: false
-        default: 'false'
 
 permissions:
   contents: write
@@ -37,7 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONUNBUFFERED: "1"
-      MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
 
     steps:
       - name: Checkout repository
@@ -101,8 +86,7 @@ jobs:
               return "images-globals"
 
           def run_gh_with_retry(cmd: list[str], allow_not_found: bool = False, allow_already_exists: bool = False) -> subprocess.CompletedProcess:
-              max_attempts = 5
-              for attempt in range(max_attempts):
+              for attempt in range(6):
                   res = subprocess.run(cmd, capture_output=True, text=True)
                   if res.returncode == 0:
                       return res
@@ -113,7 +97,7 @@ jobs:
                       return res
                   if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
                       tag_arg = cmd[3]
-                      print(f"Release '{tag_arg}' not found during upload; creating/publishing before retry {attempt+1}/{max_attempts}...")
+                      print(f"Release '{tag_arg}' not found during upload; creating/publishing release before retry {attempt+1}/5...")
                       c_res = subprocess.run(
                           [
                               "gh", "release", "create", tag_arg,
@@ -123,17 +107,13 @@ jobs:
                           ],
                           capture_output=True, text=True
                       )
-                      if c_res.returncode != 0:
-                          print(f"gh release create '{tag_arg}' failed: {c_res.stderr.strip()}")
-                          if "already exists" in c_res.stderr.lower():
-                              subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
-                          elif "api rate limit exceeded" in c_res.stderr.lower():
-                              print(f"Rate limit hit while creating '{tag_arg}'; backing off before retry.")
+                      if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
+                          subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
                       time.sleep(10 * (attempt + 1))
                       continue
                   if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
                       wait = min(300, 60 * (attempt + 1))
-                      print(f"Transient/rate-limit error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/{max_attempts})...")
+                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
                       time.sleep(wait)
                   else:
                       print(res.stderr)
@@ -145,7 +125,8 @@ jobs:
                   return True
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
               err = check.stderr.lower()
-              if check.returncode != 0 and ("not found" in err or "404" in err):
+              # Only try to create if it's genuinely a 404 (not a 403 rate limit)
+              if check.returncode != 0 and ("not found" in err or "404" in err) and "403" not in err and "rate limit" not in err:
                   created = False
                   for attempt in range(2):
                       c_res = subprocess.run(
@@ -167,8 +148,8 @@ jobs:
                       if attempt == 0:
                           time.sleep(15)
                   if not created:
-                      print(f"Skipping upload for '{tag}' because GitHub blocked new release creation. Create '{tag}' once in GitHub Releases UI to permanently unblock it.")
-                      return False
+                      print(f"Release '{tag}' may already exist or GitHub rate-limited verification; proceeding directly to upload.")
+                      return True
                   time.sleep(3)
               elif check.returncode != 0:
                   print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
@@ -186,6 +167,7 @@ jobs:
           for root, _, files in os.walk(src_root):
               for fname in files:
                   full_path = os.path.join(root, fname)
+                  # Skip files already uploaded or restored from Releases (mtime == 0)
                   if os.path.getmtime(full_path) == 0:
                       skipped_unchanged += 1
                       continue
@@ -205,10 +187,11 @@ jobs:
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
               if not ensure_release(tag):
                   continue
-              for i in range(0, len(items), 50):
-                  chunk_items = items[i:i+50]
+              for i in range(0, len(items), 15):
+                  chunk_items = items[i:i+15]
                   chunk_paths = [s for s, _ in chunk_items]
                   run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
                   for _, orig_path in chunk_items:
                       os.utime(orig_path, (0, 0))
                   time.sleep(3)
@@ -286,80 +269,36 @@ jobs:
           print(f"Restored {restored} existing images into public/PlanViewFiles.")
           EOF
 
-      # 1a. ECMWF Operational (28 periods / 84h) -> Stamp & Upload Immediately
+      # 1. ECMWF -> Stamp & Upload Immediately
       - name: Run & Upload ECMWF
-        if: >-
-          (github.event_name == 'schedule') ||
-          (github.event_name == 'workflow_dispatch' && inputs.run_deterministic == true && (inputs.job == 'all' || inputs.job == 'ecmwf'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         env:
-          MBG_MODEL: ECMWF
-          MBG_FCST_PERIODS: "28"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 1b. ECMWF Ensemble / EPS (28 periods / 84h) -> Stamp & Upload Immediately
-      - name: Run & Upload ECMWF Ensemble
-        if: >-
-          (github.event_name == 'schedule') ||
-          (github.event_name == 'workflow_dispatch' && inputs.run_ensembles == true && (inputs.job == 'all' || inputs.job == 'ecmwf'))
-        env:
-          MBG_MODEL: ECMWF_ENSEMBLE
-          MBG_FCST_PERIODS: "28"
-          MBG_PLOT_MEMBERS: ${{ inputs.plot_members || 'false' }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
-          micromamba run -n mbg-weather python scripts/stamp_images.py
-          python3 /tmp/upload_new_assets.py
-
-      # 2. HRRR Operational (48h, no ensemble) -> Stamp & Upload Immediately
+      # 2. HRRR -> Stamp & Upload Immediately
       - name: Run & Upload HRRR
-        if: >-
-          (github.event_name == 'schedule') ||
-          (github.event_name == 'workflow_dispatch' && inputs.run_deterministic == true && (inputs.job == 'all' || inputs.job == 'hrrr'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         env:
-          MBG_MODEL: HRRR
-          MBG_FCST_PERIODS: "48"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
-      # 3a. RRFS Operational (84h) -> Stamp & Upload Immediately
+      # 3. RRFS -> Stamp & Upload Immediately
       - name: Run & Upload RRFS
-        if: >-
-          (github.event_name == 'schedule') ||
-          (github.event_name == 'workflow_dispatch' && inputs.run_deterministic == true && (inputs.job == 'all' || inputs.job == 'rrfs'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         env:
-          MBG_MODEL: RRFS
-          MBG_FCST_PERIODS: "84"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
-          micromamba run -n mbg-weather python scripts/stamp_images.py
-          python3 /tmp/upload_new_assets.py
-
-      # 3b. RRFS Ensemble / REFS (60h) -> Stamp & Upload Immediately
-      - name: Run & Upload RRFS Ensemble (REFS)
-        if: >-
-          (github.event_name == 'schedule') ||
-          (github.event_name == 'workflow_dispatch' && inputs.run_ensembles == true && (inputs.job == 'all' || inputs.job == 'rrfs'))
-        env:
-          MBG_MODEL: RRFS_ENSEMBLE
-          MBG_FCST_PERIODS: "60"
-          MBG_PLOT_MEMBERS: ${{ inputs.plot_members || 'false' }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          (cd scripts && micromamba run -n mbg-weather python EnsemblesLatestModelVersion.py)
+          (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
           micromamba run -n mbg-weather python scripts/stamp_images.py
           python3 /tmp/upload_new_assets.py
 
