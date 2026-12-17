@@ -38,7 +38,7 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       MBG_OUTPUT_DIR: ${{ github.workspace }}/public/PlanViewFiles
-      
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -111,8 +111,6 @@ jobs:
                       return res
                   if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "502" not in err and "503" not in err:
                       return res
-                  if "api rate limit exceeded" in err:
-                      raise RuntimeError(f"GitHub primary API rate limit hit on {' '.join(cmd[:4])}: {res.stderr.strip()}")
                   if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
                       tag_arg = cmd[3]
                       print(f"Release '{tag_arg}' not found during upload; creating/publishing before retry {attempt+1}/{max_attempts}...")
@@ -130,12 +128,12 @@ jobs:
                           if "already exists" in c_res.stderr.lower():
                               subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
                           elif "api rate limit exceeded" in c_res.stderr.lower():
-                              raise RuntimeError(f"Rate limited creating '{tag_arg}': {c_res.stderr.strip()}")
+                              print(f"Rate limit hit while creating '{tag_arg}'; backing off before retry.")
                       time.sleep(10 * (attempt + 1))
                       continue
                   if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
                       wait = min(300, 60 * (attempt + 1))
-                      print(f"Transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/{max_attempts})...")
+                      print(f"Transient/rate-limit error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/{max_attempts})...")
                       time.sleep(wait)
                   else:
                       print(res.stderr)
