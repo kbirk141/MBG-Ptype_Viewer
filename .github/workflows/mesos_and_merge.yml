@@ -101,8 +101,14 @@ jobs:
                       time.sleep(wait)
                       continue
                   if not allow_not_found and "release not found" in err:
-                      # Do not call gh release create during an upload retry (often a masked 403)
-                      print(f"Upload reported '{cmd[3]}' not found; sleeping 60s before retry (retry {attempt+1}/6)...")
+                      print(f"Upload reported '{cmd[3]}' not found. Raw stderr: {res.stderr.strip()}")
+                      # Clear cached tag so ensure_release() actually re-verifies / recreates it
+                      verified_tags.discard(cmd[3])
+                      if os.path.exists(verified_file):
+                          with open(verified_file, "w") as f:
+                              for t in sorted(verified_tags):
+                                  f.write(t + "\n")
+                      print(f"Sleeping 60s before retry (retry {attempt+1}/6)...")
                       time.sleep(60)
                       continue
                   print(res.stderr)
@@ -181,7 +187,15 @@ jobs:
               for i in range(0, len(items), 15):
                   chunk_items = items[i:i+15]
                   chunk_paths = [s for s, _ in chunk_items]
-                  run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  try:
+                      run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  except RuntimeError:
+                      # Force a fresh check once if upload exhausted retries
+                      verified_tags.discard(tag)
+                      if ensure_release(tag):
+                          run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                      else:
+                          raise
                   # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
                   for _, orig_path in chunk_items:
                       os.utime(orig_path, (0, 0))
