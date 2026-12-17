@@ -81,6 +81,7 @@ MIN_POT_PLOT_THRESHOLD = 10.0
 # Instantaneous precipitation rate thresholds (inches/hour)
 MIN_PRATE_IN_HR = 0.002             # Captures FZDZ (~0.002-0.010 in/hr) while filtering numerical zero/virga
 MIN_FZRA_DRY_COLUMN_RATE = 0.012    # Above this rate, treat as steady FZRA regardless of surface RH
+MIN_FZRA_DRY_COLUMN_RATE_FALLBACK = 0.025 # 3-hr bucket avg fallback (0.075 in / 3 hr) for GEPS/GDPS
 DRY_COLUMN_PROBICE_THRESH = 35.0
 FZDZ_MIN_SFC_RH = 90.0              # Require near-surface saturation to keep light, low-ProbIce FZDZ
 
@@ -921,14 +922,14 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif is_rrfs:
         TPTimeNOW = np.maximum(TP1, 0.0)
         if FCST_period <= 1 or TPTimePrior is None:
             ProbIceTimePrior = ProbIcePresent
         else:
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif model_upper in ("RAP", "HRRR", "HRDPS"):
         if FCST_period <= 1 or TPTimePrior is None:
@@ -936,7 +937,7 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif model_upper == "NAM":
         if FCST_period <= 3 or Multiplier12 % 1 == 0 or TPTimePrior is None:
@@ -944,7 +945,7 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif model_upper in ("GFS", "GEFS_MEAN") or is_gefs:
         if FCST_period == 0:
@@ -952,11 +953,11 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         elif FCST_period % 6 == 3 or TPTimePrior is None:
             TPTimeNOW = TP1
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
         elif FCST_period % 6 == 0:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     elif is_ecmwf or model_upper in ("GEM", "GDPS") or is_geps:
         if FCST_period <= 3 or TPTimePrior is None:
@@ -964,7 +965,7 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
     else:
         if FCST_period <= 3 or TPTimePrior is None:
@@ -972,7 +973,7 @@ def _compute_thermo_and_ptypes_core(
             ProbIceTimePrior = ProbIcePresent
         else:
             TPTimeNOW = np.maximum(TP1 - TPTimePrior, 0.0)
-            mask = (ProbIceTimePrior == 100) & (TPTimeNOW > 0.01)
+            mask = (ProbIceTimePrior >= 90) & (TPTimeNOW > 0.01)
             ProbIceTimePrior = np.where(mask, ProbIceTimePrior, ProbIcePresent)
 
     # Filter out sub-0.005" GRIB packing / numerical drizzle noise for accumulation math
@@ -1044,14 +1045,31 @@ def _compute_thermo_and_ptypes_core(
     # 2. Suppress FZRA when the column is drying aloft (ProbIcePresent < 35%) and rate < MIN_FZRA_DRY_COLUMN_RATE
     active_precip_mask = PrateInHr >= MIN_PRATE_IN_HR
 
+    # Use a stricter rate bar when PrateInHr is a 3-hr bucket average (no instantaneous PRATE, e.g., GEPS/GDPS)
+    dry_col_rate_thresh = (
+        MIN_FZRA_DRY_COLUMN_RATE
+        if PrateInHr_raw is not None
+        else MIN_FZRA_DRY_COLUMN_RATE_FALLBACK
+    )
+
     # Suppress light low-ProbIce FZRA ONLY if the near-surface layer is unsaturated (ending/evaporating precip),
     # preserving true saturated boundary-layer FZDZ (surface_rh >= 90%).
     drying_column_fzra_suppress = (
         (ProbIcePresent < DRY_COLUMN_PROBICE_THRESH)
-        & (PrateInHr < MIN_FZRA_DRY_COLUMN_RATE)
+        & (PrateInHr < dry_col_rate_thresh)
         & (surface_rh < FZDZ_MIN_SFC_RH)
     )
     PtypeRateGate = xr.where(active_precip_mask, PrateInHr, 0.0)
+    
+
+#    # Suppress light low-ProbIce FZRA ONLY if the near-surface layer is unsaturated (ending/evaporating precip),
+#    # preserving true saturated boundary-layer FZDZ (surface_rh >= 90%).
+#    drying_column_fzra_suppress = (
+ #       (ProbIcePresent < DRY_COLUMN_PROBICE_THRESH)
+  #      & (PrateInHr < MIN_FZRA_DRY_COLUMN_RATE)
+   #     & (surface_rh < FZDZ_MIN_SFC_RH)
+   # )
+   # PtypeRateGate = xr.where(active_precip_mask, PrateInHr, 0.0)
 
     ProbRA_da = xr.DataArray(np.nan_to_num(np.asarray(ProbRA)), coords=surface_temp.coords, dims=surface_temp.dims)
     ProbFZRA_da = xr.DataArray(np.nan_to_num(np.asarray(ProbFZRA)), coords=surface_temp.coords, dims=surface_temp.dims)
@@ -2472,11 +2490,18 @@ def _decode_geps_herbie(download_payload):
             merged_vars[v_key] = xr.concat(lvl_slices, dim="isobaricInhPa", coords="minimal", compat="override").sortby("isobaricInhPa", ascending=False)
 
         if "r2" not in merged_vars and "t2m" in merged_vars and "depr" in merged_vars:
+            print(f"[GEPS F{fcst_period:03d}] 'r2' missing — deriving surface RH from DEPR.")
             td2m = merged_vars["t2m"] - merged_vars["depr"]
             merged_vars["r2"] = (mpcalc.relative_humidity_from_dewpoint(merged_vars["t2m"], td2m).metpy.dequantify() * 100.0).clip(0, 100)
+        elif "r2" in merged_vars:
+            print(f"[GEPS F{fcst_period:03d}] Using direct GRIB 'r2'.")
+
         if "r" not in merged_vars and "t" in merged_vars and "depr" in merged_vars:
+            print(f"[GEPS F{fcst_period:03d}] 'r' missing — deriving upper-air RH from DEPR.")
             td_lvl = merged_vars["t"] - merged_vars["depr"]
             merged_vars["r"] = (mpcalc.relative_humidity_from_dewpoint(merged_vars["t"], td_lvl).metpy.dequantify() * 100.0).clip(0, 100)
+        elif "r" in merged_vars:
+            print(f"[GEPS F{fcst_period:03d}] Using direct GRIB 'r'.")
 
         with _CACHE_LOCK:
             cached_orog = _GEPS_CACHE["orog"]
