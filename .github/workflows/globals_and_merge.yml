@@ -73,31 +73,26 @@ jobs:
                   err = res.stderr.lower()
                   if allow_already_exists and "already exists" in err:
                       return res
-                  if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "502" not in err and "503" not in err:
+                  if allow_not_found and ("release not found" in err or "not found" in err or "404" in err) and "403" not in err and "rate limit" not in err and "502" not in err and "503" not in err:
                       return res
-                  if not allow_not_found and ("release not found" in err or ("not found" in err and cmd[:3] == ["gh", "release", "upload"])):
-                      tag_arg = cmd[3]
-                      print(f"Release '{tag_arg}' not found during upload; creating/publishing release before retry {attempt+1}/5...")
-                      c_res = subprocess.run(
-                          [
-                              "gh", "release", "create", tag_arg,
-                              "--title", f"PlanView Images ({tag_arg})",
-                              "--notes", f"Automated PlanViewFiles for {tag_arg}",
-                              "--target", "main"
-                          ],
-                          capture_output=True, text=True
-                      )
-                      if c_res.returncode != 0 and "already exists" in c_res.stderr.lower():
-                          subprocess.run(["gh", "release", "edit", tag_arg, "--draft=false"], capture_output=True, text=True)
-                      time.sleep(10 * (attempt + 1))
-                      continue
-                  if "403" in err or "rate limit" in err or "502" in err or "503" in err or "timeout" in err or "eof" in err:
+                  if "403" in err or "rate limit" in err or "502" not in err and "503" not in err and ("timeout" in err or "eof" in err) or "502" in err or "503" in err:
                       wait = min(300, 60 * (attempt + 1))
-                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/5)...")
+                      print(f"GitHub API rate limit / transient error on {' '.join(cmd[:4])}; sleeping {wait}s (retry {attempt+1}/6)...")
                       time.sleep(wait)
-                  else:
-                      print(res.stderr)
-                      res.check_returncode()
+                      continue
+                  if not allow_not_found and "release not found" in err:
+                      print(f"Upload reported '{cmd[3]}' not found. Raw stderr: {res.stderr.strip()}")
+                      # Clear cached tag so ensure_release() actually re-verifies / recreates it
+                      verified_tags.discard(cmd[3])
+                      if os.path.exists(verified_file):
+                          with open(verified_file, "w") as f:
+                              for t in sorted(verified_tags):
+                                  f.write(t + "\n")
+                      print(f"Sleeping 60s before retry (retry {attempt+1}/6)...")
+                      time.sleep(60)
+                      continue
+                  print(res.stderr)
+                  res.check_returncode()
               raise RuntimeError(f"Command failed after retries: {' '.join(cmd[:4])}")
 
           def ensure_release(tag: str) -> bool:
@@ -105,7 +100,7 @@ jobs:
                   return True
               check = run_gh_with_retry(["gh", "release", "view", tag, "--json", "isDraft,tagName"], allow_not_found=True)
               err = check.stderr.lower()
-              # Only try to create if it's genuinely a 404 (not a 403 rate limit)
+              # Only attempt creation on a genuine 404 (never on a 403 rate limit)
               if check.returncode != 0 and ("not found" in err or "404" in err) and "403" not in err and "rate limit" not in err:
                   created = False
                   for attempt in range(2):
@@ -125,11 +120,13 @@ jobs:
                           created = True
                           break
                       print(f"Could not create release '{tag}' (attempt {attempt+1}/2): {c_res.stderr.strip()}")
+                      if "403" in c_err or "rate limit" in c_err:
+                          break
                       if attempt == 0:
                           time.sleep(15)
                   if not created:
-                      print(f"Release '{tag}' may already exist or GitHub rate-limited verification; proceeding directly to upload.")
-                      return True
+                      print(f"Skipping upload for '{tag}' because release creation failed or was rate-limited.")
+                      return False
                   time.sleep(3)
               elif check.returncode != 0:
                   print(f"Warning: could not verify '{tag}' ({check.stderr.strip()}); proceeding directly to upload...")
@@ -170,7 +167,15 @@ jobs:
               for i in range(0, len(items), 15):
                   chunk_items = items[i:i+15]
                   chunk_paths = [s for s, _ in chunk_items]
-                  run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  try:
+                      run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                  except RuntimeError:
+                      # Force a fresh check once if upload exhausted retries
+                      verified_tags.discard(tag)
+                      if ensure_release(tag):
+                          run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
+                      else:
+                          raise
                   # Mark uploaded source files as mtime=0 so subsequent steps don't re-stamp or re-upload them
                   for _, orig_path in chunk_items:
                       os.utime(orig_path, (0, 0))
