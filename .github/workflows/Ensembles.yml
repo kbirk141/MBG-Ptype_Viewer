@@ -34,7 +34,7 @@ on:
 
   schedule:
     # RRFS & RRFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~2h 43m later)
-    - cron: "19 2,8,14,20 * * *"
+    - cron: "39 2,8,14,20 * * *"
     # GEFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
     - cron: "49 3,4,9,10,15,17,21,22 * * *"
     # Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
@@ -68,7 +68,7 @@ jobs:
           all_suites = [
               {
                   "suite": "rrfs",
-                  "cron_trigger": "19 2,8,14,20 * * *",
+                  "cron_trigger": "39 2,8,14,20 * * *",
                   "det_model": "RRFS",
                   "det_script": "RRFSLatestModelVersion.py",
                   "ens_model": "RRFS_ENSEMBLE",
