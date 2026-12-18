@@ -117,7 +117,7 @@ jobs:
       # 4. Upload All ECMWF & Ensemble PNGs to GitHub Release
       - name: Upload ECMWF PlanViewFiles to GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TAG: images-ecmwf
         run: |
           set -e

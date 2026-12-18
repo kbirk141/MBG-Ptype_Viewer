@@ -163,7 +163,7 @@ jobs:
 
       - name: Download existing GEFS PlanViewFiles from GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           python3 - <<'EOF'
           import os, subprocess, time
@@ -214,7 +214,7 @@ jobs:
           MBG_MODEL: GEFS_ENSEMBLE
           MBG_FCST_PERIODS: ${{ github.event.inputs.fcst_periods || '4' }}
           MBG_PLOT_MEMBERS: ${{ github.event.inputs.plot_members || 'false' }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           cd scripts

@@ -185,7 +185,7 @@ jobs:
       # Restore prior global & meso PNGs for the active merge cycle only
       - name: Download existing PlanViewFiles from GitHub Releases
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           python3 - <<'EOF'
           import datetime, os, shutil, subprocess, time
@@ -249,7 +249,7 @@ jobs:
       - name: Run & Upload HRDPS
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python HRDPSLatestModelVersion.py)
@@ -260,7 +260,7 @@ jobs:
       - name: Run & Upload GFS
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python GFSLatestModelVersion.py)
@@ -271,7 +271,7 @@ jobs:
       - name: Run & Upload RAP
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python RAPLatestModelVersion.py)
@@ -282,7 +282,7 @@ jobs:
       - name: Run & Upload GEM
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           HOUR=$(date -u +%H)
@@ -333,7 +333,7 @@ jobs:
       # 7. Stamp & Upload Combined Panels
       - name: Stamp & Upload Combined Panels
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           micromamba run -n mbg-weather python scripts/stamp_images.py

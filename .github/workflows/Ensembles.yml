@@ -331,7 +331,7 @@ jobs:
 
       - name: Download existing PlanViewFiles from GitHub Releases
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           SUITE: ${{ matrix.suite }}
           INPUT_CYCLE: ${{ inputs.cycle || 'auto' }}
         run: |
@@ -406,7 +406,7 @@ jobs:
         env:
           MBG_MODEL: ${{ matrix.det_model }}
           MBG_FCST_PERIODS: ${{ inputs.fcst_periods || matrix.default_periods }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           cd scripts
@@ -421,7 +421,7 @@ jobs:
           MBG_MODEL: ${{ matrix.ens_model }}
           MBG_FCST_PERIODS: ${{ inputs.fcst_periods || matrix.default_periods }}
           MBG_PLOT_MEMBERS: ${{ inputs.plot_members || 'false' }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           cd scripts
@@ -437,7 +437,7 @@ jobs:
           INPUT_CYCLE: ${{ inputs.cycle || 'auto' }}
           MEAN_DIR_GLOB: ${{ matrix.mean_dir }}
           CYCLE_MODE: ${{ matrix.cycle_mode }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           CYCLE=$(python3 - <<'EOF'

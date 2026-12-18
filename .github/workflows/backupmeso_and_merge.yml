@@ -201,7 +201,7 @@ jobs:
       - name: Download existing PlanViewFiles from GitHub Releases
         if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'merged'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           python3 - <<'EOF'
           import datetime, os, shutil, subprocess, time
@@ -273,7 +273,7 @@ jobs:
       - name: Run & Upload ECMWF
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'ecmwf'))
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python ECMWFLatestModelVersion.py)
@@ -284,7 +284,7 @@ jobs:
       - name: Run & Upload HRRR
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'hrrr'))
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python HRRRLatestModelVersion.py)
@@ -295,7 +295,7 @@ jobs:
       - name: Run & Upload RRFS
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'rrfs'))
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           (cd scripts && micromamba run -n mbg-weather python RRFSLatestModelVersion.py)
@@ -344,7 +344,7 @@ jobs:
       - name: Stamp & Upload Combined Panels
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'merged'))
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -e
           micromamba run -n mbg-weather python scripts/stamp_images.py

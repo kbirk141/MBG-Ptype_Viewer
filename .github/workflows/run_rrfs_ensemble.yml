@@ -109,7 +109,7 @@ jobs:
       # 4. Upload All RRFS & RRFS Ensemble PNGs for This Cycle to GitHub Release
       - name: Upload RRFS PlanViewFiles to GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TAG: images-rrfs-${{ steps.merge.outputs.cycle }}
         run: |
           set -e

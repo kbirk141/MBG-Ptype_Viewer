@@ -98,7 +98,7 @@ jobs:
       # 3. Upload All GEPS Ensemble PNGs to GitHub Release
       - name: Upload GEPS PlanViewFiles to GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TAG: images-geps
         run: |
           set -e
