@@ -174,6 +174,30 @@ jobs:
           micromamba-version: "2.0.5-0"
           cache-environment: true
 
+      - name: Cache MetPy static data
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/metpy
+          key: metpy-data-v1.7.1
+
+      - name: Ensure MetPy counties data is cached
+        run: |
+          if [ ! -f "$HOME/.cache/metpy/v1.7.1/us_counties_20m.prj" ]; then
+            micromamba run -n mbg-weather python -c "
+          import time
+          from metpy.plots import USCOUNTIES
+          for i in range(4):
+              try:
+                  list(USCOUNTIES.with_scale('20m').geometries())
+                  break
+              except Exception as e:
+                  print(f'MetPy download failed ({i+1}/4): {e}')
+                  time.sleep(10)
+          else:
+              raise
+          "
+          fi
+
       # Create reusable incremental uploader script (uploads only mtime > 0 files, then marks mtime = 0)
       - name: Prepare incremental release uploader
         run: |
