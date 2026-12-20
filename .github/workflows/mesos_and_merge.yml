@@ -208,8 +208,8 @@ jobs:
               print(f"Uploading {len(items)} new/updated files to release '{tag}'...")
               if not ensure_release(tag):
                   continue
-              for i in range(0, len(items), 15):
-                  chunk_items = items[i:i+15]
+              for i in range(0, len(items), 100):
+                  chunk_items = items[i:i+100]
                   chunk_paths = [s for s, _ in chunk_items]
                   try:
                       run_gh_with_retry(["gh", "release", "upload", tag, "--clobber", *chunk_paths])
