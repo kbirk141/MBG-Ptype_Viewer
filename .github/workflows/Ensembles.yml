@@ -38,7 +38,7 @@ on:
     # GEFS Ensemble (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
     - cron: "49 3,4,9,10,15,17,21,22 * * *"
     # Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
-    - cron: "59 4,5,10,11,16,17,22,23 * * *"
+    - cron: "59 4,5,10,11,16,17,22 * * *"
     # ECMWF (HRES + ENS) (00Z, 12Z -> posted ~6h 35m later)
     - cron: "55 0,6,12,18 * * *"
 
@@ -92,7 +92,7 @@ jobs:
               },
               {
                   "suite": "geps",
-                  "cron_trigger": "59 4,5,10,11,16,17,22,23 * * *",
+                  "cron_trigger": "59 4,5,10,11,16,17,22 * * *",
                   "det_model": "",
                   "det_script": "",
                   "ens_model": "GEPS_ENSEMBLE",
