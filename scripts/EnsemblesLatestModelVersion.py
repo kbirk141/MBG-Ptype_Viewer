@@ -2778,7 +2778,7 @@ def _sync_folder_to_shared_drive(model_name, model_b, date_for_filename):
 
 
 def _find_latest_msc_run(product_code="GEPS"):
-    """Locates the latest active GDPS, GEPS, or HRDPS cycle on ECCC MSC Datamart (/today and dated WXO-DD)."""
+    """Locates the latest active GDPS, GEPS, or HRDPS cycle on ECCC MSC Datamart (/today, dated WXO-DD, and hpfx mirror)."""
     now_utc = datetime.now(timezone.utc)
     candidate_runs = []
     for day_offset in range(3):
@@ -2805,6 +2805,7 @@ def _find_latest_msc_run(product_code="GEPS"):
         candidate_bases = [
             f"https://dd.weather.gc.ca/today/{rel_path}",
             f"https://dd.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
+            f"https://hpfx.collab.science.gc.ca/{d_str}/WXO-DD/{rel_path}",
             f"https://dd.alpha.weather.gc.ca/today/{rel_path}",
             f"https://dd.alpha.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
         ]
@@ -2812,28 +2813,32 @@ def _find_latest_msc_run(product_code="GEPS"):
         for base_url in candidate_bases:
             for probe_hr in ("000", "003"):
                 probe_url = f"{base_url}/{probe_hr}/"
-                try:
-                    req = urllib.request.Request(probe_url, headers={"User-Agent": "Mozilla/5.0"})
-                    html = urllib.request.urlopen(req, timeout=15).read().decode('utf-8', errors='ignore')
-                    if product_code == "GEPS":
-                        if f"{d_str}{cyc}" in html and ("CMC_geps-raw_TMP_TGL_2m" in html or "CMC_geps-raw_PRMSL" in html):
-                            model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                            date_for_filename = f"{d_str}_{cyc}"
-                            os.environ[env_key] = base_url
-                            os.environ[long_flag_key] = "0"
-                            return model_run_date, date_for_filename, base_url
-                    else:
-                        if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
-                            model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
-                            date_for_filename = f"{d_str}_{cyc}"
-                            os.environ[env_key] = base_url
-                            os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
-                            return model_run_date, date_for_filename, base_url
-                except Exception as exc:
-                    tried_urls.append(f"{probe_url} -> {exc}")
-                    continue
+                for attempt in range(2):
+                    try:
+                        req = urllib.request.Request(probe_url, headers={"User-Agent": "Mozilla/5.0"})
+                        html = urllib.request.urlopen(req, timeout=25).read().decode('utf-8', errors='ignore')
+                        if product_code == "GEPS":
+                            if f"{d_str}{cyc}" in html and ("CMC_geps-raw_TMP_TGL_2m" in html or "CMC_geps-raw_PRMSL" in html):
+                                model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                                date_for_filename = f"{d_str}_{cyc}"
+                                os.environ[env_key] = base_url
+                                os.environ[long_flag_key] = "0"
+                                return model_run_date, date_for_filename, base_url
+                        else:
+                            if f"{d_str}T{cyc}Z" in html and ("AirTemp_AGL-2m" in html or "TMP_AGL-2m" in html):
+                                model_run_date = pd.to_datetime(f"{d_str} {cyc}:00:00")
+                                date_for_filename = f"{d_str}_{cyc}"
+                                os.environ[env_key] = base_url
+                                os.environ[long_flag_key] = "1" if "AirTemp_AGL-2m" in html else "0"
+                                return model_run_date, date_for_filename, base_url
+                        break  # Got a valid HTTP response without matching files; no need to retry
+                    except Exception as exc:
+                        tried_urls.append(f"{probe_url} (attempt {attempt+1}/2) -> {exc}")
+                        if attempt == 0:
+                            import time
+                            time.sleep(3)
 
-    print("Diagnostic MSC probe failures (first 6):", tried_urls[:6])
+    print("Diagnostic MSC probe failures (first 10):", tried_urls[:10])
     raise RuntimeError(f"No active {product_code} run found on MSC Datamart.")
 
 
