@@ -3466,7 +3466,8 @@ if __name__ == "__main__":
             members=["RRFS_MEM01", "RRFS_MEM02", "RRFS_MEM03", "RRFS_MEM04", "RRFS_MEM05"],
             num_fcst_periods=num_periods,
             plot_individual_members=plot_members,
-            percentiles=(25, 50, 75),
+           # percentiles=(25, 50, 75),
+            percentiles=(25, 75),
             prefetch_hours=4,
         )
         sys.exit(0)
@@ -3476,7 +3477,8 @@ if __name__ == "__main__":
         run_ecmwf_ensemble_pipeline(
             num_fcst_periods=ecmwf_periods,
             plot_individual_members=plot_members,
-            percentiles=(25, 50, 75),
+           # percentiles=(25, 50, 75),
+            percentiles=(25, 75),
             prefetch_hours=4,
         )
         sys.exit(0)
@@ -3486,7 +3488,8 @@ if __name__ == "__main__":
         run_geps_ensemble_pipeline(
             num_fcst_periods=geps_periods,
             plot_individual_members=plot_members,
-            percentiles=(25, 50, 75),
+           # percentiles=(25, 50, 75),
+            percentiles=(25, 75),
             prefetch_hours=4,
         )
         sys.exit(0)
@@ -3496,7 +3499,8 @@ if __name__ == "__main__":
         run_gefs_ensemble_pipeline(
             num_fcst_periods=gefs_periods,
             plot_individual_members=plot_members,
-            percentiles=(25, 50, 75),
+           # percentiles=(25, 50, 75),
+            percentiles=(25, 75),
             prefetch_hours=4,
         )
         sys.exit(0)
