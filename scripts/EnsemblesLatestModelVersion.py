@@ -2802,10 +2802,15 @@ def _find_latest_msc_run(product_code="GEPS"):
             env_key = "GDPS_BASE_URL"
             long_flag_key = "ECCC_USE_LONG_NAMES"
 
+else:
+            rel_path = f"model_gdps/15km/{cyc}"
+            env_key = "GDPS_BASE_URL"
+            long_flag_key = "ECCC_USE_LONG_NAMES"
+
         candidate_bases = [
+            f"https://hpfx.collab.science.gc.ca/{d_str}/WXO-DD/{rel_path}",
             f"https://dd.weather.gc.ca/today/{rel_path}",
             f"https://dd.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
-            f"https://hpfx.collab.science.gc.ca/{d_str}/WXO-DD/{rel_path}",
             f"https://dd.alpha.weather.gc.ca/today/{rel_path}",
             f"https://dd.alpha.weather.gc.ca/{d_str}/WXO-DD/{rel_path}",
         ]
