@@ -40,7 +40,7 @@ on:
     # Canadian GEPS (00Z, 06Z, 12Z, 18Z -> posted ~4h 35m later)
     - cron: "59 4,5,10,11,16,17,22 * * *"
     # ECMWF (HRES + ENS) (00Z, 12Z -> posted ~6h 35m later)
-    - cron: "55 0,6,12,18 * * *"
+    - cron: "19 1,7,13,19 * * *"
 
 permissions:
   contents: write
@@ -104,7 +104,7 @@ jobs:
               },
               {
                   "suite": "ecmwf",
-                  "cron_trigger": "55 0,6,12,18 * * *",
+                  "cron_trigger": "19 1,7,13,19 * * *",
                   "det_model": "ECMWF",
                   "det_script": "EnsemblesLatestModelVersion.py",
                   "ens_model": "ECMWF_ENSEMBLE",
